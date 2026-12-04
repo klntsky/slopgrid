@@ -109,6 +109,8 @@ export function Layout() {
             {" · "}
             follow <a href="https://twitter.com/klntsky">@klntsky</a> for
             updates
+            {" · "}
+            <a href="mailto:klntsky+slop@gmail.com">contact</a>
           </footer>
         )}
       </div>
