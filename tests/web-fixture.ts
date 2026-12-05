@@ -21,7 +21,7 @@ export async function webFixture(config: {
     res: Parameters<RequestListener>[1],
   ) => boolean;
 }) {
-  let backend: number;
+  let backend: number | undefined;
   const handleRequest: RequestListener = (req, res) => {
     if (config.intercept?.(req, res)) return;
     if (
@@ -29,6 +29,10 @@ export async function webFixture(config: {
       (req.url?.startsWith("/fixture/") || req.url?.startsWith("/svg-probe"))
     ) {
       config.controls(req, res);
+      return;
+    }
+    if (backend === undefined) {
+      res.writeHead(503).end();
       return;
     }
     const upstream = request(

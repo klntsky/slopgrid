@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runtimeFixture, until } from "./runtime-fixture.js";
-import { crashCheckpoint } from "./crash-checkpoint.js";
+import { crashCheckpoint, type CrashCheckpoint } from "./crash-checkpoint.js";
 import { queryClient } from "../src/query-client.js";
 import { holdDatabaseWrites } from "./database-lock.js";
 
@@ -106,6 +106,46 @@ for (const billed of [false, true])
       }
     },
   );
+
+test(
+  "released crash checkpoints allow blocked results to finish without replaying calls",
+  { timeout: 30000 },
+  async () => {
+    const f = await runtimeFixture();
+    let unlock = () => {};
+    let debug: CrashCheckpoint | undefined;
+    try {
+      const grid = f.grid({ rows: [{ variable: [{ text: "checkpoint" }] }] });
+      await f.engine.api.startGrid({ gridId: grid.id, sessionId: f.owner });
+      const call = await f.nextCall();
+      debug = await crashCheckpoint(
+        f.engine.child,
+        "jobs.ts",
+        "const current=this.current(call)",
+      );
+      call.write({ content: "Completed once." });
+      call.finish();
+      await debug.paused;
+      unlock = holdDatabaseWrites(f.store);
+      await debug.resume();
+      await until(
+        () => f.engine.api.status(),
+        (status) => !status.persistence.healthy,
+      );
+      unlock();
+      const completed = await until(
+        () => f.engine.api.getGrid(grid.id),
+        (grid) => grid.status === "complete",
+      );
+      assert.equal(completed.cells[0].status, "complete");
+      assert.equal(f.calls.length, 1);
+    } finally {
+      debug?.close();
+      unlock();
+      await f.close();
+    }
+  },
+);
 
 for (const checkpoint of [
   {

@@ -36,7 +36,7 @@ test("production copy snapshots live WAL records, replaces staging outputs inclu
     assert.equal(existsSync(updated.DATABASE_PATH + suffix), false, `old ${suffix} must not survive installation`);
 
   const persisted = readFileSync(f.target.envFile, "utf8");
-  assert.deepEqual(parseEnv(persisted), updated);
+  assert.deepEqual({ ...parseEnv(persisted) }, updated);
   assert.equal(withoutEncryptionAssignment(persisted), withoutEncryptionAssignment(f.stagingEnvText));
   assert.doesNotMatch(persisted, /private-production-oauth-secret|production-client|PRODUCTION_ONLY/);
   const state = f.inspect(updated);
