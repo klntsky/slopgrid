@@ -200,6 +200,10 @@ test("late HTTP and reconnected stream snapshots cannot roll back content, think
       });
       return { states, stop: () => observer.disconnect() };
     });
+    await page.clock.install();
+    await page.clock.pauseAt(
+      new Date(await page.evaluate(() => Date.now() + 1000)),
+    );
     let connections = 0;
     await page.route(endpoint + "/events?**", async (route) => {
       connections++;
@@ -213,10 +217,17 @@ test("late HTTP and reconnected stream snapshots cannot roll back content, think
     // Replay an older valid snapshot on reconnection, then reconnect to the real stream.
     await kill(f.web);
     await f.startWeb();
-    // Two native EventSource reconnect delays exceed Playwright's default assertion timeout.
+    // Advance retry backoff; this test checks ordering rather than elapsed time.
     await expect
-      .poll(() => connections, { timeout: 10000 })
+      .poll(
+        async () => {
+          await page.clock.runFor(250);
+          return connections;
+        },
+        { timeout: 10000, intervals: [10] },
+      )
       .toBeGreaterThanOrEqual(2);
+    await page.clock.resume();
     call.write({ reasoning: " Still advancing." });
     await expect(
       page.getByRole("region", { name: /^Thinking:/ }),
