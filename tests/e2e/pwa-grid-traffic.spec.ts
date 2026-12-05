@@ -69,14 +69,32 @@ for (const exists of [true, false]) {
       const offlineReads = reads;
       await page.clock.runFor(120000);
       expect(reads).toBe(offlineReads);
-      const restored = page.waitForEvent("requestfinished", {
-        predicate: (request) =>
-          request.method() === "GET" &&
-          new URL(request.url()).pathname === gridPath,
+      const pageNetwork = await context.newCDPSession(page);
+      const unavailable = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === gridPath &&
+          response.status() === 503 &&
+          response.headers()["x-slopgrid-offline"] === "1",
+        { timeout: 5000 },
+      );
+      await pageNetwork.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
       });
-      await context.setOffline(false);
       await page.clock.resume();
-      await restored;
+      await unavailable;
+      const restored = page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          new URL(response.url()).pathname === gridPath &&
+          response.headers()["x-slopgrid-offline"] !== "1",
+        { timeout: 5000 },
+      );
+      await context.setOffline(false);
+      expect((await restored).status()).toBe(exists ? 200 : 404);
+      await pageNetwork.detach();
       if (exists) {
         await expect(
           page.getByRole("button", { name: "Resume generation" }),
