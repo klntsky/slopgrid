@@ -25,11 +25,14 @@ test("disabled Generate explains blockers on hover and keyboard focus", async ({
   const generate = page.getByRole("button", { name: "Generate", exact: true });
   const wrapper = generate.locator("..");
   const expectHint = async () => {
-    await expect(wrapper).toHaveAttribute("aria-describedby", /\S/);
-    const description = await wrapper.getAttribute("aria-describedby");
-    await expect(
-      page.locator(`[id="${description}"]`).getByRole("tooltip"),
-    ).toBeVisible();
+    await expect
+      .poll(async () => {
+        const description = await wrapper.getAttribute("aria-describedby");
+        return description
+          ? page.locator(`[id="${description}"]`).getByRole("tooltip").isVisible()
+          : false;
+      })
+      .toBe(true);
   };
   await expect(generate).toBeDisabled();
   await wrapper.hover();
