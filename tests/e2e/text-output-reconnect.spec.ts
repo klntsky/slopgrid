@@ -40,6 +40,15 @@ test("completed text and thinking survive reconnect without redownload while new
     saved.finish();
     const active = await fixture.nextCall();
     const page = await context.newPage();
+    const pageNetwork = await context.newCDPSession(page);
+    await pageNetwork.send("Network.enable");
+    const setOfflineHint = (offline: boolean) =>
+      pageNetwork.send("Network.overrideNetworkState", {
+        offline,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      });
     await page.goto(`${fixture.origin}/grid/${grid.id}`);
     await expect(
       page.locator(".markdown-preview:visible").first(),
@@ -75,7 +84,13 @@ test("completed text and thinking survive reconnect without redownload while new
       await expect(
         page.locator(".markdown-preview:visible").first(),
       ).toContainText("Saved result");
+      const reconnected = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === `/api/grids/${grid.id}/events` &&
+          response.status() === 200,
+      );
       await context.setOffline(false);
+      await reconnected;
       active.write({ content: marker });
       await expect(
         page.locator(".markdown-preview:visible").last(),
@@ -107,7 +122,10 @@ test("completed text and thinking survive reconnect without redownload while new
     await expect(
       page.locator(".markdown-preview:visible").first(),
     ).toContainText("This output isn't available offline.");
+    // Chromium resets navigator.onLine on reload while transport stays offline.
+    await setOfflineHint(true);
     await context.setOffline(false);
+    await setOfflineHint(false);
     await expect(
       page.locator(".markdown-preview:visible").first(),
     ).toContainText("Saved result");
