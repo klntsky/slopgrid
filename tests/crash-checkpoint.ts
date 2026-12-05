@@ -83,7 +83,7 @@ export async function crashCheckpoint(
     if (index < 0 || scriptSource.indexOf(statement, index + 1) >= 0)
       throw new Error(`Checkpoint must identify one statement: ${statement}`);
     const prefix = scriptSource.slice(0, index).split("\n");
-    await send("Debugger.setBreakpoint", {
+    const { breakpointId } = await send("Debugger.setBreakpoint", {
       location: {
         scriptId: script.scriptId,
         lineNumber: prefix.length - 1,
@@ -108,6 +108,7 @@ export async function crashCheckpoint(
         return result.result.value;
       },
       resume: async () => {
+        await send("Debugger.removeBreakpoint", { breakpointId });
         callFrameId = undefined;
         await send("Debugger.resume");
       },

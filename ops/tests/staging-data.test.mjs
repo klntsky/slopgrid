@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, linkSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { copyProductionData } from "../lib/staging-data.mjs";
@@ -36,7 +37,7 @@ test("production copy snapshots live WAL records, replaces staging outputs inclu
     assert.equal(existsSync(updated.DATABASE_PATH + suffix), false, `old ${suffix} must not survive installation`);
 
   const persisted = readFileSync(f.target.envFile, "utf8");
-  assert.deepEqual(parseEnv(persisted), updated);
+  assert.deepEqual({ ...parseEnv(persisted) }, updated);
   assert.equal(withoutEncryptionAssignment(persisted), withoutEncryptionAssignment(f.stagingEnvText));
   assert.doesNotMatch(persisted, /private-production-oauth-secret|production-client|PRODUCTION_ONLY/);
   const state = f.inspect(updated);
@@ -56,6 +57,40 @@ test("production copy snapshots live WAL records, replaces staging outputs inclu
   ]) assert.notEqual(`${statSync(staged).dev}:${statSync(staged).ino}`, `${statSync(original).dev}:${statSync(original).ino}`);
   writeFileSync(join(updated.OUTPUTS_PATH, "nested/artifact.bin"), "staging-only change");
   assert.deepEqual(readFileSync(join(f.productionEnv.OUTPUTS_PATH, "nested/artifact.bin")), artifactBytes);
+  assert.deepEqual(f.sourceState(), sourceBefore);
+});
+
+test("production copy preserves multiline staging values, quoted key assignments, and comments", async (t) => {
+  const f = stagingDataFixture(t);
+  const sourceBefore = f.sourceState();
+  const unchanged = withoutEncryptionAssignment(f.stagingEnvText) + [
+    'MULTILINE="first line',
+    "KEY_ENCRYPTION_SECRET=embedded-value",
+    'last line"',
+    "SINGLE_QUOTED='keep # this value'",
+    "BACKTICK_QUOTED=`keep",
+    "this value`",
+    "",
+  ].join("\r\n");
+  const assignments = (key) => [
+    `KEY_ENCRYPTION_SECRET=${key}  # unquoted`,
+    `  export KEY_ENCRYPTION_SECRET = '${key}' # single quoted`,
+    `KEY_ENCRYPTION_SECRET="${key}" # double quoted`,
+    `KEY_ENCRYPTION_SECRET=\`${key}\` # backtick quoted`,
+    "",
+  ].join("\r\n");
+  const original = unchanged + assignments(stagingKey).replace(
+    `"${stagingKey}"`, `"\r\n${stagingKey}\r\n"`,
+  );
+  await writeFile(f.target.envFile, original);
+  const originalEnv = { ...parseEnv(original) };
+
+  const updated = await copy(f, originalEnv);
+
+  const persisted = await readFile(f.target.envFile, "utf8");
+  assert.equal(persisted, unchanged + assignments(productionKey));
+  assert.deepEqual(updated, { ...originalEnv, KEY_ENCRYPTION_SECRET: productionKey });
+  assert.deepEqual({ ...parseEnv(persisted) }, updated);
   assert.deepEqual(f.sourceState(), sourceBefore);
 });
 

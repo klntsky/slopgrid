@@ -497,6 +497,7 @@ test("valid SSE state stops redundant GET recovery while live output continues",
     const readsAfterState = transport.reads;
     await page.clock.runFor(120000);
     expect(transport.reads).toBe(readsAfterState);
+    await page.clock.resume();
     active.write({ content: " Streaming is still connected." });
     await expect(
       page.locator(".markdown-preview:visible").last(),
@@ -550,6 +551,7 @@ test("valid SSE state promptly aborts an unfinished grid GET response body", asy
     expect(transport.reads).toBe(initialReads + 1);
     await page.clock.runFor(120000);
     expect(transport.reads).toBe(initialReads + 1);
+    await page.clock.resume();
     active.write({ content: " Live output still advances." });
     await expect(
       page.locator(".markdown-preview:visible").last(),

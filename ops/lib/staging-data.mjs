@@ -156,12 +156,9 @@ function replacementEnvironment(original, key) {
   const result = found
     ? updated
     : original + (original.endsWith("\n") || !original ? "" : "\n") + `KEY_ENCRYPTION_SECRET=${key}\n`;
-  if (
-    !isDeepStrictEqual(parseEnv(result), {
-      ...parseEnv(original),
-      KEY_ENCRYPTION_SECRET: key,
-    })
-  )
+  const expected = parseEnv(original);
+  expected.KEY_ENCRYPTION_SECRET = key;
+  if (!isDeepStrictEqual(parseEnv(result), expected))
     throw new Error("Cannot update staging encryption key without changing configuration");
   return result;
 }
