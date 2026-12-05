@@ -46,7 +46,8 @@ export async function registerPwa() {
       // The first navigation precedes worker control. Retain it and its embedded
       // list pages before a later offline visit needs to reconstruct the route.
       void fetch(location.href).catch(() => {});
-      void fetch("/api/session").catch(() => {});
+      // Establish cache ownership before replaying completed-grid notifications.
+      await fetch("/api/session");
     }
   } catch {
     /* Browsing still works when storage or service workers are unavailable. */
