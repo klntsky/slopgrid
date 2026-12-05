@@ -192,43 +192,25 @@ for (const scenario of [
   });
 }
 
-for (const online of [false, true]) {
-  test(
-    `offline cache misses ${online ? "retry while online and stop on an authoritative 404" : "surface without polling while offline"}`,
-    async (t) => {
-      Object.assign(navigator, { onLine: online });
-      t.after(() => {
-        Object.assign(navigator, { onLine: true });
-      });
-      let requests = 0;
-      await transport(t, (_request, response) => {
-        requests++;
-        if (requests === 1) {
-          response.writeHead(503, {
-            "Content-Type": "application/json",
-            "X-Slopgrid-Offline": "1",
-          });
-          response.end('{"error":"Offline cache entry is unavailable"}');
-        } else {
-          response.writeHead(404, { "Content-Type": "application/json" });
-          response.end('{"error":"Grid not found"}');
-        }
-      });
-      const { pending } = startRead(t);
-      await assert.rejects(pending, (error: unknown) => {
-        assert.ok(error instanceof client.ApiError);
-        assert.equal(error.offline, !online);
-        assert.equal(error.status, online ? 404 : 503);
-        assert.equal(
-          error.message,
-          online ? "Grid not found" : "Offline cache entry is unavailable",
-        );
-        return true;
-      });
-      assert.equal(requests, online ? 2 : 1);
-    },
-  );
-}
+test("an unavailable offline cache entry is surfaced instead of polled", async (t) => {
+  let requests = 0;
+  await transport(t, (_request, response) => {
+    requests++;
+    response.writeHead(503, {
+      "Content-Type": "application/json",
+      "X-Slopgrid-Offline": "1",
+    });
+    response.end('{"error":"Offline cache entry is unavailable"}');
+  });
+  const { pending } = startRead(t);
+  await assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof client.ApiError);
+    assert.equal(error.offline, true);
+    assert.equal(error.status, 503);
+    return true;
+  });
+  assert.equal(requests, 1);
+});
 
 test("recovery delays remain varied and bounded throughout long outages", (t) => {
   const entropy = t.mock.method(Math, "random", () => 0);

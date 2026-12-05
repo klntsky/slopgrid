@@ -6,10 +6,7 @@ const temporaryReadStatuses = new Set([408, 429, 500, 502, 503, 504]);
 
 export function temporaryReadFailure(error: unknown) {
   if (error instanceof ApiError)
-    return (
-      temporaryReadStatuses.has(error.status) &&
-      (!error.offline || navigator.onLine)
-    );
+    return !error.offline && temporaryReadStatuses.has(error.status);
   return (
     (error instanceof DOMException && error.name === "TimeoutError") ||
     isNetworkError(error)
