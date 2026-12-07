@@ -416,9 +416,8 @@ async function cacheCompletedGrid(id, completed, event) {
   if (expected === epoch) await gridRequest(request, event, true);
 }
 const pagePath = (path) =>
-  ["/", "/create", "/grids", "/settings", "/billing", "/index.html"].includes(
-    path,
-  ) || /^\/grid\/[a-f0-9]{48}$/.test(path);
+  ["/", "/create", "/settings", "/billing"].includes(path) ||
+  /^\/grid\/[a-f0-9]{48}$/.test(path);
 const apiPath = (path) =>
   [
     "/api/grids",
