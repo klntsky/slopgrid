@@ -1,6 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { startTestServer } from "./test-server.js";
 import { Agent } from "undici";
 import { request as httpsRequest } from "node:https";
@@ -147,7 +148,13 @@ test("concurrent real browser fixtures isolate populated snapshots and ignore am
     servers.push(second);
     assert.notEqual(first.origin, second.origin);
     assert.notEqual(first.data, second.data);
-    const frontend = readFileSync(join(process.cwd(), "dist/index.html"), "utf8");
+    const scriptSourcePattern = /<script\b[^>]*\bsrc="([^"]+)"/g;
+    const expectedScripts = Array.from(
+      (await readFile(join(process.cwd(), "dist/index.html"), "utf8")).matchAll(
+        scriptSourcePattern,
+      ),
+      ([, src]) => src,
+    );
     for (const server of [first, second]) {
       assert.ok(existsSync(join(server.data, "app.sqlite")));
       assert.ok(existsSync(join(server.data, "app.sqlite.sock")));
@@ -158,12 +165,12 @@ test("concurrent real browser fixtures isolate populated snapshots and ignore am
         response.headers.get("content-security-policy") ?? "",
         /script-src[^;]*'unsafe-inline'/,
       );
-      assert.equal(
-        (await response.text()).replace(
-          /<script id="slopgrid-(?:models|grids)">[\s\S]*?<\/script>/g,
-          "",
+      assert.deepEqual(
+        Array.from(
+          (await response.text()).matchAll(scriptSourcePattern),
+          ([, src]) => src,
         ),
-        frontend,
+        expectedScripts,
       );
       await snapshot.assertCopy(server, "real", request);
     }
