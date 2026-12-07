@@ -3,12 +3,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appFixture } from "./app-fixture.js";
 import { seedGridLists } from "./grid-list-fixture.js";
 import { createFrontendRoutes } from "../server/frontend.js";
+import { createFrontendPage } from "../server/frontend-page.js";
 import {
   createGridBootstrap,
   type GridListsBootstrap,
@@ -16,9 +17,9 @@ import {
 
 test("HTML embeds three session-filtered pages with safe scripts and per-response CSP hashes", async (t) => {
   const { app, origin, store, session } = await appFixture(t);
-  const directory = mkdtempSync(join(tmpdir(), "slopgrid-grid-bootstrap-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeFileSync(
+  const directory = await mkdtemp(join(tmpdir(), "slopgrid-grid-bootstrap-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(
     join(directory, "index.html"),
     '<html><head></head><body><div id="root"></div></body></html>',
   );
@@ -35,11 +36,11 @@ test("HTML embeds three session-filtered pages with safe scripts and per-respons
     next();
   });
   app.use(
-    await createFrontendRoutes(
-      directory,
-      undefined,
-      createGridBootstrap(store, session),
-    ),
+    await createFrontendRoutes(directory, {
+      origin,
+      page: createFrontendPage(store, session),
+      bootstrap: createGridBootstrap(store, session),
+    }),
   );
   async function read(path: string, cookie?: string) {
     const response = await fetch(origin + path, {

@@ -2,7 +2,6 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  redirect,
   notFound,
 } from "@tanstack/react-router";
 import { Billing } from "./pages/billing";
@@ -43,13 +42,6 @@ const homeRoute = createRoute({
       publicPage: publicPage === 1 ? undefined : publicPage,
       favoritesPage: favoritesPage === 1 ? undefined : favoritesPage,
     };
-  },
-});
-const gridsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/grids",
-  beforeLoad: () => {
-    throw redirect({ to: "/", replace: true });
   },
 });
 const settingsRoute = createRoute({
@@ -94,7 +86,6 @@ export const router = createRouter({
   routeTree: rootRoute.addChildren([
     createRoutePage,
     homeRoute,
-    gridsRoute,
     settingsRoute,
     billingRoute,
     gridRoute,

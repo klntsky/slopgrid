@@ -21,10 +21,8 @@ export function createGridBootstrap(store: Store, session: SessionReader) {
   const favorites = createFavorites(store);
   return (req: Request, res: Response): GridListsBootstrap => {
     const owner = session(req, res);
-    const listingPage = ["/", "/index.html", "/grids", "/create"].includes(
-      req.path,
-    );
-    const firstPage = req.path === "/grids" || req.path === "/create";
+    const listingPage = req.path === "/" || req.path === "/create";
+    const firstPage = req.path === "/create";
     const window = (
       requested: number,
       read: (page: number) => GridListPage,
