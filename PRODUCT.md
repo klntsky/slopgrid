@@ -553,6 +553,7 @@ The SVG generation prompt must require a well-formed standalone XML SVG document
 7. Freeze author attribution at first publication. Later claims, sign-ins, or profile changes must not rewrite a published grid's author; unpublished grids may show the current identity.
 8. Preserve access across browser restarts without periodic sign-in for as long as the browser permits, until the user signs out or access is revoked. Clearing browser session data removes that browser's access.
 9. Only the latest sign-in attempt may complete. Starting another attempt or signing out cancels earlier pending and in-flight sign-ins, including when the newer attempt is cancelled or fails.
+10. Offer GitHub account selection on every sign-in, including signing in again after signing out of Slopgrid.
 
 ### 8.2. Inference credentials
 
