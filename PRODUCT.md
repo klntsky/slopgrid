@@ -8,6 +8,9 @@ This document defines Slopgrid's product behavior and user experience.
 2. Provide search engines with structured metadata identifying the Slopgrid website and browser-based application as related entities. Reuse the site name, description, public URL, and application screenshot, and make the metadata available in the initial HTML.
 3. Serve a concise `/llms.txt` guide linking to the homepage and source repository. Lead with no-code use, no required email signup, straightforward setup, flexible benchmarking layouts, generation of images, SVGs, entire conversations, and static websites, and criteria-based LLM judging with charts. Keep inference prerequisites and publication rules available after the benefits.
 4. Serve `/robots.txt` with a general crawler policy that permits public pages and frontend assets and excludes API, generated-output, and offline-data paths.
+5. Include an absolute, page-specific canonical URL in the initial HTML of successful page responses. Use the configured site origin. Prefer a published grid's slug when present, otherwise its grid ID URL. Retain public-list pagination in homepage canonical URLs while omitting tracking and private-list parameters.
+6. Permanently redirect `/index.html` and `/grids` to `/`, preserving query parameters.
+7. Return HTTP 404 for missing grids and slugs and for private grids unavailable to the visitor. Keep the application error page available, omit its canonical URL, and mark it as not indexable.
 
 ## Presentation and interaction requirements
 
@@ -127,7 +130,7 @@ Status: high level product goal that is not a requirement (not achieved yet).
 
 Show a small-text footer on every page except the grid page, with "source code" linking to https://github.com/klntsky/slopgrid and "follow @klntsky for updates", separated by a centered dot. Only "@klntsky" in the updates text links to https://twitter.com/klntsky.
 
-1. The logo opens `/`, which combines output-format selection, Your grids when populated, and Public grids. Redirect `/grids` to `/`. Selecting a format opens `/create` with that format selected.
+1. The logo opens `/`, which combines output-format selection, Your grids when populated, and Public grids. Selecting a format opens `/create` with that format selected.
 2. Keep navbar link labels uppercase, with readable desktop text and enough space for grid information. Use matching gaps between the brand, action buttons, and title/prompt group.
 3. For navigation, use the primary input capability independently of viewport width or orientation. Touch-primary devices use a hamburger menu anchored close to its button and keep theme selection in Settings. Mouse-primary devices show navigation links directly alongside the theme toggle, including when secondary touch support is reported. Keep compact grid action buttons on the first navbar row where they fit. At widths of 480px or more, place the grid title, prompt, and byline in the center of that row between the logo and actions; below 480px, give that information a full-width second row.
 4. Give "Your grids" and "Public grids" matching large heading styles. Keep separators only between grid entries in the lists.

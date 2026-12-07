@@ -56,7 +56,12 @@ test("owners claim permanent public slugs and visitors follow and reload slug li
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(`${baseURL}/${slug}`);
-  await page.reload();
+  const publishedResponse = await page.reload();
+  expect(publishedResponse!.status()).toBe(200);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    `${baseURL}/${slug}`,
+  );
   await expectProgress(page, 1, 1);
   const visitor = await context.browser()!.newContext({ baseURL });
   try {
@@ -79,12 +84,30 @@ test("owners claim permanent public slugs and visitors follow and reload slug li
     await expect(
       tab.getByRole("button", { name: "FORK", exact: true }),
     ).toBeVisible();
-    await tab.reload();
+    const slugResponse = await tab.reload();
+    expect(slugResponse!.status()).toBe(200);
+    await expect(tab.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      `${baseURL}/${slug}`,
+    );
     await expectProgress(tab, 1, 1);
-    await tab.goto(original);
+    const idResponse = await tab.goto(original);
+    expect(idResponse!.status()).toBe(200);
+    await expect(tab.locator('link[rel="canonical"]')).toHaveAttribute(
+      "href",
+      `${baseURL}/${slug}`,
+    );
     await expectProgress(tab, 1, 1);
-    await tab.goto(`/${missingSlug}`);
-    await expect(tab.getByRole("alert")).toBeVisible();
+    for (const missing of [`/${missingSlug}`, `/grid/${"0".repeat(48)}`]) {
+      const missingResponse = await tab.goto(missing);
+      expect(missingResponse!.status()).toBe(404);
+      await expect(tab.getByRole("alert")).toBeVisible();
+      await expect(tab.locator('link[rel="canonical"]')).toHaveCount(0);
+      await expect(tab.locator('meta[name="robots"]')).toHaveAttribute(
+        "content",
+        "noindex",
+      );
+    }
     await tab.goto("/settings");
     await expect(
       tab.getByRole("link", { name: "Connect OpenRouter" }),

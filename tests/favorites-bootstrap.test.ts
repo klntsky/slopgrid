@@ -1,12 +1,13 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { z } from "zod";
 import { createFavorites } from "../server/favorites.js";
 import { createFrontendRoutes } from "../server/frontend.js";
+import { createFrontendPage } from "../server/frontend-page.js";
 import { createGridBootstrap } from "../server/grid-bootstrap.js";
 import { startOAuth } from "../server/oauth.js";
 import { appFixture } from "./app-fixture.js";
@@ -39,20 +40,20 @@ const bootstrapSchema = z.object({
 
 async function bootstrapFixture(t: TestContext) {
   const fixture = await appFixture(t);
-  const directory = mkdtempSync(
+  const directory = await mkdtemp(
     join(tmpdir(), "slopgrid-favorites-bootstrap-"),
   );
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeFileSync(
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(
     join(directory, "index.html"),
     '<html><head></head><body><div id="root"></div></body></html>',
   );
   fixture.app.use(
-    await createFrontendRoutes(
-      directory,
-      undefined,
-      createGridBootstrap(fixture.store, fixture.session),
-    ),
+    await createFrontendRoutes(directory, {
+      origin: fixture.origin,
+      page: createFrontendPage(fixture.store, fixture.session),
+      bootstrap: createGridBootstrap(fixture.store, fixture.session),
+    }),
   );
   async function read(path: string, sessionId?: string) {
     const response = await fetch(fixture.origin + path, {

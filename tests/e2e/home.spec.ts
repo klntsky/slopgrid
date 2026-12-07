@@ -41,6 +41,13 @@ test("selecting the active output type returns home and preserves the draft", as
 test("home separates discovery from the saved creation form and redirects grids", async ({
   page,
 }) => {
+  for (const alias of ["/grids", "/index.html"]) {
+    const response = await page.request.get(`${alias}?publicPage=2`, {
+      maxRedirects: 0,
+    });
+    expect(response.status()).toBe(308);
+    expect(response.headers().location).toBe("/?publicPage=2");
+  }
   await page.goto("/create");
   await expect(page.getByLabel("Prompt", { exact: true })).toBeVisible();
   await page.goto("/grids");

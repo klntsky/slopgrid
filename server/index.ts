@@ -1,5 +1,6 @@
 import { createFrontendRoutes } from "./frontend.js";
 import { createGridBootstrap } from "./grid-bootstrap.js";
+import { createFrontendPage } from "./frontend-page.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createApp } from "./app.js";
 import { generationClient } from "./generation-client.js";
@@ -58,9 +59,13 @@ async function start() {
   app.use(
     await createFrontendRoutes(
       production ? (process.env.FRONTEND_PATH ?? "dist") : ".",
-      modelCatalog,
-      gridBootstrap,
-      vite,
+      {
+        origin,
+        page: createFrontendPage(store, session),
+        catalog: modelCatalog,
+        bootstrap: gridBootstrap,
+        vite,
+      },
     ),
   );
   // Requests can arrive while startup awaits the engine or frontend catalog.
