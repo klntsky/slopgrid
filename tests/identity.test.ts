@@ -166,6 +166,7 @@ test("account ownership, frozen authors, browser credentials, and OAuth callback
   );
   const login = await request("/api/auth/github/start?returnTo=%2Fgrids");
   const loginURL = new URL(login.headers.get("location")!);
+  assert.equal(loginURL.searchParams.get("prompt"), "select_account");
   const verifier = store.session(anonymous)!.identityOAuth!.verifier;
   const callback = `/api/auth/github/callback?state=${loginURL.searchParams.get("state")}&code=test-code`;
   const signedIn = await request(callback);
@@ -291,4 +292,11 @@ test("account ownership, frozen authors, browser credentials, and OAuth callback
   );
   assert.equal((await (await request("/api/billing", nextId)).json()).total, 0);
   assert.equal(store.sessionForOwner(originalOwner)!.id, nextId);
+  const nextLogin = await request("/api/auth/github/start", nextId);
+  const nextLoginURL = new URL(nextLogin.headers.get("location")!);
+  assert.equal(nextLoginURL.searchParams.get("prompt"), "select_account");
+  assert.notEqual(
+    nextLoginURL.searchParams.get("state"),
+    loginURL.searchParams.get("state"),
+  );
 });

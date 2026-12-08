@@ -82,6 +82,7 @@ export function githubProvider(credentials: OAuthCredentials): OAuthProvider {
         await codeChallenge(verifier),
       );
       authorization.searchParams.set("code_challenge_method", "S256");
+      authorization.searchParams.set("prompt", "select_account");
       return authorization.href;
     },
     async identity(params, verifier, callback, state) {
