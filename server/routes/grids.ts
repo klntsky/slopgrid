@@ -27,6 +27,7 @@ import {
 } from "../inference-policy.js";
 import { token } from "../ids.js";
 import { creationRequest } from "../creation-request.js";
+import { createGridCreationLimiter } from "../grid-creation-limit.js";
 import { isGridSlug, slugNamingError } from "../../shared/grid-slug.js";
 
 export function createGridRoutes({
@@ -47,7 +48,8 @@ export function createGridRoutes({
   updates: EventEmitter;
 }) {
   const app = Router(),
-    allowInference = createInferenceGuard(store, provider);
+    allowInference = createInferenceGuard(store, provider),
+    reserveCreation = createGridCreationLimiter(store);
   function readGrid(
     req: Request,
     res: Response,
@@ -55,7 +57,10 @@ export function createGridRoutes({
   ) {
     const s = session(req, res),
       g = store.get(String(req.params.id));
-    if (g && allowed(g, s)) return { g, s };
+    if (g && allowed(g, s)) {
+      if (g.interruption === "billing") reserveCreation.refund(g.id);
+      return { g, s };
+    }
     res.status(404).json({ error: "Grid not found" });
   }
   app.get("/api/inference-capacity", async (req, res) => {
@@ -116,7 +121,12 @@ export function createGridRoutes({
     const creation = requestId.data
       ? creationRequest(store, s, requestId.data, req.body)
       : undefined;
-    async function saved(grid: Grid, start: boolean) {
+    async function saved(
+      grid: Grid,
+      start: boolean,
+      settle?: (started: boolean) => void,
+    ) {
+      let started = false;
       try {
         const current = start
           ? await generation.startGrid({
@@ -125,11 +135,14 @@ export function createGridRoutes({
               manualKey: manualKey(req),
             })
           : await generation.getGrid(grid.id);
+        started = start && current.status !== "paused";
         return res.status(start ? 201 : 200).json({
           ...snapshot(current, s),
           startOutcome: current.status === "paused" ? "not_started" : "started",
         });
       } catch (error) {
+        const status = start ? store.get(grid.id)?.status : undefined;
+        started = status === "running" || status === "complete";
         const code = (error as { code?: string })?.code;
         if (
           ![
@@ -148,6 +161,8 @@ export function createGridRoutes({
             ? "unknown"
             : "not_started",
         });
+      } finally {
+        settle?.(started);
       }
     }
     const previous = creation?.existing();
@@ -205,10 +220,6 @@ export function createGridRoutes({
     const { input } = prepared;
     const cells = prepared.cells.map((cell) => ({ ...cell, id: token() }));
     const tasks = createWorkflow(input, cells);
-    if (!rate(`create:${s.id}`, 10) || !rate(`create-ip:${req.ip}`, 30))
-      return res
-        .status(429)
-        .json({ error: "Grid limit reached. Try again in an hour." });
     const g: Grid & { input: ValidatedGridInput } = {
       id: token(),
       owner: anonymousOwner(s),
@@ -238,10 +249,23 @@ export function createGridRoutes({
       return;
     if (cells.every((cell) => cell.status === "complete"))
       g.status = "complete";
+    const needsInference = g.status !== "complete";
+    const settle = needsInference
+      ? reserveCreation(g.id, s.id, req.ip)
+      : undefined;
+    if (needsInference && !settle)
+      return res
+        .status(429)
+        .json({ error: "Grid limit reached. Try again in an hour." });
     let savedGrid: Grid = g;
-    if (creation) savedGrid = creation.insert(g, tasks);
-    else store.insert(g, tasks);
-    return saved(savedGrid, savedGrid.id === g.id);
+    try {
+      if (creation) savedGrid = creation.insert(g, tasks);
+      else store.insert(g, tasks);
+    } catch (error) {
+      settle?.(false);
+      throw error;
+    }
+    return saved(savedGrid, savedGrid.id === g.id, settle);
   });
   app.get("/api/grid-slugs/:slug", (req, res) => {
     const slug = String(req.params.slug);
