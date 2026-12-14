@@ -71,6 +71,7 @@ export async function appFixture(
     jobs,
     executor,
     generation,
+    engineServer,
     origin,
     port,
     database,

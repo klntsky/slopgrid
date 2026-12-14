@@ -6,6 +6,7 @@ import { currentDefinition } from "./current-grid-fixture.js";
 import { until } from "./runtime-fixture.js";
 import type { Grid } from "../server/domain.js";
 import type { Model } from "../server/provider.js";
+import { z } from "zod";
 
 class Provider extends ControlledProvider {
   balance = 10;
@@ -69,7 +70,16 @@ async function fixture(t: TestContext) {
     assert.equal(grid.startOutcome, "started");
     return grid;
   }
-  return { ...app, provider, client, started };
+  async function complete(grid: Grid) {
+    const taskId = grid.cells[0].generationId!;
+    await until(() => provider.pending.has(taskId), Boolean);
+    provider.finish(taskId);
+    await until(
+      () => app.store.get(grid.id)?.status,
+      (status) => status === "complete",
+    );
+  }
+  return { ...app, provider, client, started, complete };
 }
 
 for (const scope of ["session", "IP"] as const)
@@ -143,6 +153,70 @@ test("provider billing errors refund both creation allowances", async (t) => {
   }
   for (let index = 0; index < 20; index++)
     await f.started(await client.create());
+  assert.equal((await client.create()).status, 429);
+});
+
+for (const action of ["edit", "retry"] as const)
+  test(`billing refunds survive ${action} and release both session and IP slots`, async (t) => {
+    const f = await fixture(t);
+    const original = await f.client("192.0.2.121");
+    for (let index = 0; index < 19; index++)
+      await f.complete(await f.started(await original.create()));
+    const failed = await f.started(await original.create());
+    const taskId = failed.cells[0].generationId!;
+    await until(() => f.provider.pending.has(taskId), Boolean);
+    f.provider.fail(taskId, 402);
+    await until(
+      () => f.store.get(failed.id)?.cells[0].errorCode,
+      (code) => code === 402,
+    );
+    const moved = await f.client("192.0.2.122", original.cookie);
+    if (action === "retry")
+      await f.complete(await f.started(await moved.create()));
+    const response = await fetch(
+      `${f.origin}/api/grids/${failed.id}/${action}`,
+      {
+        method: "POST",
+        headers: { cookie: original.cookie, authorization: "Bearer fixture" },
+      },
+    );
+    assert.equal(response.status, 200, await response.clone().text());
+    await response.arrayBuffer();
+    const replacement =
+      action === "edit" ? original : await f.client("192.0.2.121");
+    await f.complete(await f.started(await replacement.create()));
+    assert.equal((await replacement.create()).status, 429);
+    assert.equal((await moved.create()).status, 429);
+  });
+
+test("completed inference still counts when its startup acknowledgement is lost", async (t) => {
+  const f = await fixture(t);
+  const client = await f.client("192.0.2.123");
+  for (let index = 0; index < 19; index++)
+    await f.complete(await f.started(await client.create()));
+  const blocked = Promise.withResolvers<{
+    id: string;
+    disconnect: () => void;
+  }>();
+  f.engineServer.prependOnceListener("request", (_request, response) => {
+    t.mock.method(response, "end", (body: unknown) => {
+      const { id } = z
+        .object({ id: z.string() })
+        .parse(JSON.parse(String(body)));
+      blocked.resolve({ id, disconnect: () => response.destroy() });
+      return response;
+    });
+  });
+  const creating = client.create();
+  const { id, disconnect } = await blocked.promise;
+  try {
+    await f.complete(f.store.get(id)!);
+  } finally {
+    disconnect();
+  }
+  const created = await creating;
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).startOutcome, "unknown");
   assert.equal((await client.create()).status, 429);
 });
 

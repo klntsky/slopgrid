@@ -57,7 +57,10 @@ export function createGridRoutes({
   ) {
     const s = session(req, res),
       g = store.get(String(req.params.id));
-    if (g && allowed(g, s)) return { g, s };
+    if (g && allowed(g, s)) {
+      if (g.interruption === "billing") reserveCreation.refund(g.id);
+      return { g, s };
+    }
     res.status(404).json({ error: "Grid not found" });
   }
   app.get("/api/inference-capacity", async (req, res) => {
@@ -138,7 +141,8 @@ export function createGridRoutes({
           startOutcome: current.status === "paused" ? "not_started" : "started",
         });
       } catch (error) {
-        started = start && store.get(grid.id)?.status === "running";
+        const status = start ? store.get(grid.id)?.status : undefined;
+        started = status === "running" || status === "complete";
         const code = (error as { code?: string })?.code;
         if (
           ![
