@@ -108,7 +108,7 @@ Status: high level product goal that is not a requirement (not achieved yet).
 
 4. Show generation progress as it happens, retain completed results, and let owners publish their grids afterward.
 5. Keep all calls needed to produce a cell's output within one generation attempt.
-6. Apply sensible request and generation rate limits without imposing deadlines on accepted inference.
+6. Apply sensible request and generation rate limits without imposing deadlines on accepted inference. Allow 20 new-grid inference starts per browser session and 20 per IP address per hour. Failed admission, failed startup, and billing errors must not consume this allowance. Creating a grid entirely from reused outputs and replaying an existing creation must not consume allowance.
 7. When a user action receives HTTP 429, show the rate-limit message, preserve their inputs and completed results, and leave the action available for an explicit retry. Validation, admission, and rate-limit rejection before a grid is saved must leave the user on the form without creating a grid.
 8. Retrying the same grid-creation submission after a lost response or reload must recover the existing grid rather than create a duplicate. Once a grid is saved, open that grid even if generation cannot start or its startup acknowledgement is lost. Recover its current generation state before offering Resume, and do not restart inference merely by replaying creation.
 

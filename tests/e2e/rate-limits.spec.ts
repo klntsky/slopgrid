@@ -25,46 +25,44 @@ for (const limit of ["grid creation", "API traffic"] as const) {
       await route.fallback();
     });
     async function exhaust() {
-      for (let user = 0; user < (limit === "grid creation" ? 3 : 1); user++) {
-        const client = await playwright.request.newContext({
-          baseURL,
-          ignoreHTTPSErrors: true,
-          extraHTTPHeaders: {
-            "x-forwarded-for": limitedIP,
-            authorization: "Bearer fixture-manual-key",
-          },
-        });
-        try {
-          if (limit === "grid creation") {
-            for (let grid = 0; grid < 10; grid++) {
-              const response = await client.post("/api/grids", {
-                data: currentDefinition({
-                  format: "image",
-                  caseAxes: ["rows"],
-                  parameters: {
-                    input: {
-                      kind: "common",
-                      value: [
-                        { role: "user", content: "Draw $ROW1 wearing a hat" },
-                      ],
-                    },
+      const client = await playwright.request.newContext({
+        baseURL,
+        ignoreHTTPSErrors: true,
+        extraHTTPHeaders: {
+          "x-forwarded-for": limitedIP,
+          authorization: "Bearer fixture-manual-key",
+        },
+      });
+      try {
+        if (limit === "grid creation") {
+          for (let grid = 0; grid < 20; grid++) {
+            const response = await client.post("/api/grids", {
+              data: currentDefinition({
+                format: "image",
+                caseAxes: ["rows"],
+                parameters: {
+                  input: {
+                    kind: "common",
+                    value: [
+                      { role: "user", content: "Draw $ROW1 wearing a hat" },
+                    ],
                   },
-                  rows: [{ variable: [{ text: "cat" }] }],
-                  budgetUsd: 5,
-                }),
-              });
-              expect(response.status(), await response.text()).toBe(201);
-            }
-          } else {
-            for (let call = 0; call < 600; call++) {
-              const response = await client.get("/api/session");
-              if (response.status() === 429) return;
-              expect(response.status()).toBe(200);
-            }
+                },
+                rows: [{ variable: [{ text: "cat" }] }],
+                budgetUsd: 5,
+              }),
+            });
+            expect(response.status(), await response.text()).toBe(201);
           }
-        } finally {
-          await client.dispose();
+        } else {
+          for (let call = 0; call < 600; call++) {
+            const response = await client.get("/api/session");
+            if (response.status() === 429) return;
+            expect(response.status()).toBe(200);
+          }
         }
+      } finally {
+        await client.dispose();
       }
     }
     const message =
