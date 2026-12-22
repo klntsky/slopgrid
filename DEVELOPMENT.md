@@ -21,6 +21,32 @@ blank. Visitors remain anonymous by default and can always choose GitHub
 sign-in. OpenRouter connections remain independent. Load development
 credentials and provider settings separately from deployed runtime configuration.
 
+## Slopgrid agent skill
+
+Install the browser-usage skill from the public repository:
+
+```sh
+npx skills add klntsky/slopgrid --skill slopgrid
+```
+
+The skill requires browser automation for interactive tasks and the user's
+OpenRouter connection for generation. It covers grid creation, cases, chat
+templates, judging, output inspection, billing, and publication.
+
+The Skills CLI discovers `skills/slopgrid/SKILL.md` without additional
+configuration. Before publishing skill changes, check discovery from the
+candidate worktree:
+
+```sh
+npx skills add . --list
+```
+
+After the skill is available on the repository's default branch, installations
+through the public repository contribute to skills.sh indexing. Check search
+availability with `npx skills find slopgrid`. Search indexing is external and
+may not be immediate. See the [skills.sh listing FAQ](https://skills.sh/docs/faq)
+for the installation telemetry requirement.
+
 ## Explicit-only gstack skills
 
 The `vendor/gstack` submodule pins the [GitHub fork](https://github.com/klntsky/gstack).
