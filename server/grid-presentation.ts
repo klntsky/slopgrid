@@ -1,8 +1,34 @@
 import { ownsGrid, publicationError } from "./grid-policy.js";
-import { hasCompletedOutput, type Grid, type Identity } from "./domain.js";
+import { hasCompletedOutput, type Grid, type Identity, type Cell } from "./domain.js";
 import type { Store, Session } from "./store.js";
 import type { GenerationSnapshot } from "./generation-api.js";
-import { gridDisplay } from "../shared/grid-display.js";
+import { gridDisplay, type GridDisplay } from "../shared/grid-display.js";
+
+export type GridView = Omit<GenerationSnapshot, "owner" | "ownerUserId" | "author" | "cells" | "spentUsd"> & {
+  author: Identity | null;
+  canEdit: boolean;
+  canConfigure: boolean;
+  canPublish: boolean;
+  spentUsd: number | undefined;
+  display: GridDisplay;
+  cells: (Pick<Cell, "id" | "row" | "column" | "model" | "effort" | "prompt" | "status"> & {
+    outputReady: boolean;
+    judge: Cell["judge"];
+    generationId: string;
+    error: Cell["error"];
+    errorCode: Cell["errorCode"];
+    retrying: Cell["retrying"];
+    mediaType: Cell["mediaType"];
+    usage: Cell["usage"];
+    estimatedUsage: Cell["estimatedUsage"];
+    thinking: Cell["thinking"];
+    thinkingURL: string | undefined;
+    draft: Cell["draft"];
+    previewURL: string | undefined;
+    outputURL: string | undefined;
+  })[];
+};
+export type GridPresenter = (grid: GenerationSnapshot, viewer: Session) => GridView;
 
 export function presentIdentity(user?: Identity): Identity | null {
   return user
@@ -21,7 +47,7 @@ export function gridAuthor(grid: Grid, store: Store): Identity | null {
       );
 }
 export function createGridPresenter(store: Store, origin: URL) {
-  const snapshot = (g: GenerationSnapshot, s: Session) => {
+  const snapshot: GridPresenter = (g, s) => {
     const { owner: _owner, ownerUserId: _ownerUserId, spentUsd, ...grid } = g;
     const canEdit = ownsGrid(g, s);
     const input = store.references.input(g.input);
@@ -82,4 +108,3 @@ export function createGridPresenter(store: Store, origin: URL) {
   };
   return snapshot;
 }
-export type GridPresenter = ReturnType<typeof createGridPresenter>;

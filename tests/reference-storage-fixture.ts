@@ -1,4 +1,5 @@
 import type Database from "better-sqlite3";
+import { removeMcpSchemaForMigration } from "./mcp-storage-fixture.js";
 
 export function sharedReferenceUsage(
   db: Database.Database,
@@ -42,6 +43,7 @@ export function referenceUsageLinks(db: Database.Database) {
 }
 
 export function restoreV14ReferenceSchema(db: Database.Database) {
+  removeMcpSchemaForMigration(db);
   // Keep production-format workflows, grid identities and ownership intact.
   db.exec(`
     ALTER TABLE reference_images RENAME TO cas_reference_images;

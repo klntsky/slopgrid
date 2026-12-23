@@ -31,6 +31,7 @@ export type Session = {
   userId?: string;
   identityOAuth?: OAuthAttempt;
   keyOAuth?: OAuthAttempt;
+  mcpGrantId?: string;
   key?: string;
   inferenceConcurrency?: number;
   created: number;
@@ -489,6 +490,15 @@ export class Store {
       created: row.createdAt,
     };
     if (row.anonymousId === null) delete s.anonymousId;
+    if (
+      s.mcpGrantId &&
+      !this.db
+        .prepare(
+          "SELECT 1 FROM mcp_grants WHERE id=? AND session_id=? AND expires_at>?",
+        )
+        .get(s.mcpGrantId, id, Date.now())
+    )
+      return;
     if (s.key) s.key = decrypt(s.key, this.secret);
     return s;
   }
@@ -563,7 +573,7 @@ export class Store {
   sessionForOwner(owner: string): Session | undefined {
     const row = this.db
       .prepare(
-        "SELECT id FROM sessions WHERE id=? OR anonymous_id=? ORDER BY created_at DESC LIMIT 1",
+        "SELECT id FROM sessions WHERE (id=? OR anonymous_id=?) AND json_extract(data,'$.mcpGrantId') IS NULL ORDER BY created_at DESC LIMIT 1",
       )
       .get(owner, owner) as { id: string } | undefined;
     return row ? this.session(row.id) : undefined;

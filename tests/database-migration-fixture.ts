@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { encrypt, decrypt } from "../server/encryption.js";
 import { migrateProductionGrid } from "../server/production-input-migration.js";
 import { defaultJudgeSystemPrompt } from "../server/parameters.js";
+import { removeMcpSchemaForMigration } from "./mcp-storage-fixture.js";
 
 // Frozen production v14 schema. Do not derive this fixture from the initializer.
 export function productionDatabase() {
@@ -413,6 +414,7 @@ export function storedJudgmentTaskData(
 }
 
 export function prepareV19JudgePromptMigration(db: Database.Database) {
+  removeMcpSchemaForMigration(db);
   const task = storedJudgmentTaskData(db);
   const judged = migrateProductionGrid({
     input: {

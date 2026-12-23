@@ -138,6 +138,28 @@ sandbox to separate generated code from application cookies, storage, and the
 parent document. Offline retention does not replace the server's authorization
 policy.
 
+## MCP access and delegated inference
+
+The MCP endpoint is another application transport, not a second inference
+engine. Browser HTTP routes and MCP tools share grid admission and operations.
+That domain boundary enforces validation, reference ownership, publication
+policy, creation replay, and inference admission before durable execution.
+The engine remains responsible for accepted work and provider billing.
+
+MCP authorization grants belong to an explicitly approving browser identity
+or account. Each grant has its own execution session and provider connection.
+MCP bearer authentication does not accept browser cookies or OpenRouter keys.
+The authorization boundary limits each grant's operations and permits revocation
+without transferring its credentials to another client.
+
+Provider connection uses a browser interaction requested through MCP URL
+elicitation. The browser approval and provider callback bind to the requesting
+grant. Provider keys remain encrypted in server-side session storage and do not
+appear in MCP arguments or results. The credential-selection boundary keeps
+each grant's queued provider calls on its own connection while retaining the
+shared owner's scheduling allocation. Browser credential lookup excludes MCP
+execution sessions and continues to follow ordinary browser session rotation.
+
 ## Shared content ownership
 
 Uploads, grids, and tasks can reference shared physical content. Their domain

@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { appFixture } from "./app-fixture.js";
 import { ControlledProvider } from "./controlled-provider.js";
 import type { Model } from "../server/provider.js";
-import type { Request, Response } from "express";
 import { createInferenceGuard } from "../server/inference-policy.js";
 import { expandGrid } from "../server/domain.js";
 import { createWorkflow } from "../server/workflow.js";
@@ -119,12 +118,11 @@ test("automatic judged admission reserves one generation per source and each unf
   };
   store.saveSession(session);
   const allow = createInferenceGuard(store, provider);
-  const req = { get: () => undefined, body: {} } as unknown as Request;
-  const res = {
-    status: () => {
-      assert.fail("Admission should not reject the available balance");
-    },
-  } as unknown as Response;
+  const context = {
+    session,
+    credential: { key: session.key, supplied: false },
+    rateSubject: session.id,
+  };
   const input = currentInput({
     budgetUsd: 3,
     judge: true,
@@ -151,7 +149,7 @@ test("automatic judged admission reserves one generation per source and each unf
   }));
   createWorkflow(input, cells);
   assert.equal(
-    await allow(req, res, session, undefined, input.format, cells),
+    await allow(context, undefined, input.format, cells),
     true,
   );
   // $0.10 generation and three $3 judge reservations fit; a fourth judge does not.
@@ -161,9 +159,7 @@ test("automatic judged admission reserves one generation per source and each unf
   cells[0].judge!.status = "complete";
   assert.equal(
     await allow(
-      req,
-      res,
-      session,
+      context,
       undefined,
       input.format,
       [...cells].reverse(),
@@ -172,7 +168,7 @@ test("automatic judged admission reserves one generation per source and each unf
   );
   assert.equal(store.session(session.id)!.inferenceConcurrency, 3);
 
-  assert.equal(await allow(req, res, session, 7, input.format, cells), true);
+  assert.equal(await allow(context, 7, input.format, cells), true);
   assert.equal(store.session(session.id)!.inferenceConcurrency, 7);
 
   const imageInput = currentInput({
@@ -195,21 +191,21 @@ test("automatic judged admission reserves one generation per source and each unf
   }));
   createWorkflow(imageInput, images);
   assert.equal(
-    await allow(req, res, session, undefined, "image", images),
+    await allow(context, undefined, "image", images),
     true,
   );
   assert.equal(store.session(session.id)!.inferenceConcurrency, 3);
   for (const cell of images) cell.artifactId = "shared-generated-image";
   for (const cell of images.slice(0, 2)) cell.judge!.status = "complete";
   assert.equal(
-    await allow(req, res, session, undefined, "image", images),
+    await allow(context, undefined, "image", images),
     true,
   );
   assert.equal(store.session(session.id)!.inferenceConcurrency, 2);
 
   const unjudgedImages = images.map((cell) => ({ ...cell, judge: undefined }));
   assert.equal(
-    await allow(req, res, session, undefined, "image", unjudgedImages),
+    await allow(context, undefined, "image", unjudgedImages),
     true,
   );
   assert.equal(store.session(session.id)!.inferenceConcurrency, 23);

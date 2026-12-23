@@ -41,7 +41,7 @@ async function start() {
   const config = runtimeConfig();
   const generation = generationClient(config.socket);
   await generation.status();
-  const { app, modelCatalog, store, session } = createApp({
+  const { app, modelCatalog, store, session, mcp } = createApp({
     authURL: process.env.OPENROUTER_AUTH_URL,
     origin,
     outputDomain,
@@ -76,6 +76,7 @@ async function start() {
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, async () => {
       modelCatalog.close();
+      await mcp.close();
       await vite?.close();
       server.closeAllConnections();
       server.close(() => {

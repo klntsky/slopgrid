@@ -26,6 +26,9 @@ import { createModelRoutes } from "./routes/models.js";
 import { createGridRoutes } from "./routes/grids.js";
 import { createEventRoutes } from "./routes/events.js";
 import { createOutputAccess } from "./output-access.js";
+import { createGridOperations } from "./grid-operations.js";
+import { registerMcpTools } from "./mcp-tools.js";
+import { createMcpTransport } from "./mcp-transport.js";
 export type Config = {
   github?: OAuthCredentials;
   sessionCookieName?: string;
@@ -66,6 +69,26 @@ export function createApp(config: Config) {
     config.secret,
   );
   const snapshot = createGridPresenter(store, origin);
+  const operations = createGridOperations({
+    store,
+    provider,
+    generation,
+    rate,
+    snapshot,
+    updates,
+    catalog: modelCatalog,
+  });
+  const mcp = createMcpTransport({
+    store,
+    secret: config.secret,
+    session,
+    provider,
+    rate,
+    origin,
+    authURL: config.authURL,
+    registerTools: (server, authorization) =>
+      registerMcpTools(server, { operations, ...authorization }),
+  });
   app.disable("x-powered-by");
   app.set("trust proxy", "loopback");
   app.use(
@@ -84,6 +107,7 @@ export function createApp(config: Config) {
   });
   app.use(createOutputRoutes(store, origin, rate, session));
   app.get("/outputs/:id/website", outputAccess.open);
+  app.use(mcp.router);
   app.use(express.json({ limit: Infinity }));
   app.use("/api", createApiSecurity(config.origin, rate));
   app.use(
@@ -154,5 +178,5 @@ export function createApp(config: Config) {
       }
     },
   );
-  return { app, store, modelCatalog, session };
+  return { app, store, modelCatalog, session, mcp };
 }

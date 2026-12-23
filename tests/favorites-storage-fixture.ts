@@ -218,17 +218,26 @@ export function insertFavoriteAccount(db: Database.Database, userId: string) {
   );
 }
 
+const addedMcpTables = [
+  "mcp_authorizations",
+  "mcp_clients",
+  "mcp_connections",
+  "mcp_credentials",
+  "mcp_grants",
+];
+
 export function favoriteMigrationPreservedState(db: Database.Database) {
   return preservedMigrationState(db, [
     "grid_favorites",
     "anonymous_grid_favorites",
+    ...addedMcpTables,
   ]);
 }
 
 export function anonymousFavoriteMigrationPreservedState(
   db: Database.Database,
 ) {
-  return preservedMigrationState(db, ["anonymous_grid_favorites"]);
+  return preservedMigrationState(db, ["anonymous_grid_favorites", ...addedMcpTables]);
 }
 
 function preservedMigrationState(

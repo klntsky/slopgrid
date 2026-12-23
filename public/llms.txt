@@ -10,6 +10,17 @@ Use an LLM judge with criteria you choose to turn raw model outputs into scores 
 
 No Slopgrid email signup is required. GitHub sign-in is optional. Connect your OpenRouter account for generation; OpenRouter bills your account directly. Grids start private. Published benchmarks can be shared by link or listed publicly for others to discover and fork.
 
+## Agent access
+
+Use Slopgrid through the remote MCP endpoint at https://slopgrid.com/mcp.
+The client needs MCP protocol 2026-07-28 and URL elicitation. Browser consent
+authorizes client access and connects OpenRouter. Grid operations then run
+through MCP without browser automation. Each client has its own provider
+connection, and provider keys stay outside tool arguments and results.
+
+Install the Slopgrid agent skill with
+`npx skills add klntsky/slopgrid --skill slopgrid`.
+
 ## Links
 
 - [Create your AI benchmark](https://slopgrid.com/): Start a comparison or explore publicly listed benchmarks.

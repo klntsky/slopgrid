@@ -18,6 +18,7 @@ type GridRuntime = {
   retries: Map<string, number>;
   owner: string;
   key?: string;
+  credentialSessionId?: string;
   emittedAt?: number;
   timer?: ReturnType<typeof setTimeout>;
 };
@@ -123,7 +124,7 @@ export class Jobs {
       ? (session.anonymousId ?? session.id)
       : (current?.owner ?? g.owner);
     const limit =
-      this.store.sessionForOwner(owner)?.inferenceConcurrency ??
+      (session ?? this.store.sessionForOwner(owner))?.inferenceConcurrency ??
       this.workersMax;
     const queued = tasks.filter(
       (task) => task.status !== "running" && task.status !== "complete",
@@ -151,7 +152,8 @@ export class Jobs {
       grid: g,
       tasks,
       owner,
-      key: key || undefined,
+      key: session?.mcpGrantId ? undefined : key || undefined,
+      credentialSessionId: session?.mcpGrantId ? session.id : undefined,
       retries,
     });
     this.owners.set(owner, {
@@ -277,7 +279,11 @@ export class Jobs {
       if (owner === undefined) return;
       const { state, task } = candidates.get(owner)!;
       const { grid } = state;
-      const key = state.key ?? this.store.sessionForOwner(owner)?.key;
+      const key =
+        state.key ??
+        (state.credentialSessionId
+          ? this.store.session(state.credentialSessionId)
+          : this.store.sessionForOwner(owner))?.key;
       const prepared = { ...task };
       beginTaskAttempt(prepared);
       const cell = grid.cells.find((cell) =>

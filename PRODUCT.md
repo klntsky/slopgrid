@@ -6,7 +6,7 @@ This document defines Slopgrid's product behavior and user experience.
 
 1. Provide Open Graph link previews using `slopgrid` as the title and site name, the site description, and the same grid screenshot shown in the README. Use the exact site description as the preview image alt text.
 2. Provide search engines with structured metadata identifying the Slopgrid website and browser-based application as related entities. Reuse the site name, description, public URL, and application screenshot, and make the metadata available in the initial HTML.
-3. Serve a concise `/llms.txt` guide linking to the homepage and source repository. Lead with no-code use, no required email signup, straightforward setup, flexible benchmarking layouts, generation of images, SVGs, entire conversations, and static websites, and criteria-based LLM judging with charts. Keep inference prerequisites and publication rules available after the benefits.
+3. Serve a concise `/llms.txt` guide linking to the homepage and source repository. Lead with no-code use, no required email signup, straightforward setup, flexible benchmarking layouts, generation of images, SVGs, entire conversations, and static websites, and criteria-based LLM judging with charts. Keep inference prerequisites and publication rules available after the benefits. Include the remote MCP endpoint, client capability requirements, browser authorization, and agent-skill installation command.
 4. Serve `/robots.txt` with a general crawler policy that permits public pages and frontend assets and excludes API, generated-output, and offline-data paths.
 
 ## Presentation and interaction requirements
@@ -630,3 +630,37 @@ The SVG generation prompt must require a well-formed standalone XML SVG document
 4. Copies remain independent of the source and follow the destination's ownership and publication rules. Copied unjudged cells appear complete immediately; judged copies retain committed generation and wait for fresh judging. An entirely copied unjudged grid completes without inference calls. Preserve reported generation usage and original artifact costs in Cost; reuse adds no generation billing entries or spending. Fresh judge calls contribute to the destination grid's Spent. Never copy verdicts or judge attempts/usage.
 
 5. Reuse must preserve per-cell generation failures: an insufficient cell budget affects that cell without rejecting creation of the grid. Missing pricing does not prevent generation or reuse. When the destination has no calculated token limit, matching completed artifacts can be reused without a token ceiling check.
+
+## 11. Agent access through MCP
+
+1. Let MCP clients discover and operate Slopgrid through a remote endpoint.
+   Support model discovery, validation, grid creation, grid and output reads,
+   pause and resume, title changes, publication, image attachments, and billing.
+   Apply the same input validation, ownership, publication, and billing rules as
+   the website.
+2. Authorize each MCP client through an explicit browser consent step. Show the
+   client and the requested permissions, including permission for paid
+   inference or publication. Permit refusal and later revocation.
+3. Keep MCP client authorization separate from the OpenRouter connection.
+   Each approved client has an independent provider connection. Approving a
+   client does not copy an existing browser's provider credentials.
+4. Preserve grid ownership under the browser identity or account that approved
+   access. Private grid and output reads require an authorized viewer.
+5. When provider access is needed, request browser setup through URL
+   elicitation. Let the user connect OpenRouter through provider authorization
+   or enter an API key on the secure setup page. Keep provider keys outside
+   agent messages, tool arguments, and tool results.
+6. Report connection success only after the provider connection completes.
+   Cancelled, expired, superseded, or replayed setup attempts must not replace
+   another connection or authorize a different client.
+7. Scope queued inference to the connection that submitted it. A disconnected
+   client must not borrow another client's or browser's provider key.
+   Retain existing browser session-rotation behavior and shared scheduling
+   allocation.
+8. Make paid inference and irreversible publication explicit in tool
+   descriptions. Require confirmation for publication. Recover a repeated grid
+   submission without creating another grid or replaying accepted inference.
+9. Return authorized saved output and judgment results through MCP, including
+   private content, without requiring a browser session to read tool results.
+   Keep incomplete work, inference errors, unavailable costs, and completed
+   results distinguishable.

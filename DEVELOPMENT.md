@@ -29,9 +29,9 @@ Install the browser-usage skill from the public repository:
 npx skills add klntsky/slopgrid --skill slopgrid
 ```
 
-The skill requires browser automation for interactive tasks and the user's
-OpenRouter connection for generation. It covers grid creation, cases, chat
-templates, judging, output inspection, billing, and publication.
+The skill uses the remote MCP endpoint for grid operations and browser URL
+elicitation for authorization. It covers grid creation, cases, chat templates,
+judging, output inspection, billing, and publication.
 
 The Skills CLI discovers `skills/slopgrid/SKILL.md` without additional
 configuration. Before publishing skill changes, check discovery from the
@@ -46,6 +46,44 @@ through the public repository contribute to skills.sh indexing. Check search
 availability with `npx skills find slopgrid`. Search indexing is external and
 may not be immediate. See the [skills.sh listing FAQ](https://skills.sh/docs/faq)
 for the installation telemetry requirement.
+
+## Remote MCP access
+
+Configure a remote HTTP MCP server in your client's normal server settings.
+Use `https://slopgrid.com/mcp` for the deployed application or the isolated
+runtime's origin followed by `/mcp` for local work. No separate Slopgrid CLI
+is required.
+
+Use a client supporting MCP protocol `2026-07-28` and URL elicitation.
+Complete the client's browser authorization request and review its permissions.
+OpenRouter setup is a separate browser interaction, initiated by
+`slopgrid_connect_openrouter` or a tool requiring an inference connection.
+Choose OpenRouter authorization or enter a provider API key on the setup page.
+Never configure an OpenRouter key as the MCP bearer token or put it in a tool
+argument.
+
+Each authorized MCP client has its own provider connection. Existing browser
+connections are not copied. Browser and MCP access share the approving identity's
+grid ownership, but inference credentials remain separate. Use
+`slopgrid_connection_status` to inspect the current MCP connection,
+`slopgrid_disconnect_openrouter` to disconnect it, and `/mcp/connections`
+to manage the browser identity's approved MCP connections.
+
+Inspect the MCP server's tool schemas for the complete grid definition,
+including cases, chat histories, reference images, and judging. Keep the
+creation request ID and exact setup when retrying a submission whose response
+was lost. Read the saved grid before explicitly resuming an uncertain start.
+Publication requires a separate confirmation argument. MCP requests have a
+30 MiB transport limit. The image-attachment tool accepts files up to 20 MiB,
+including the base64 encoding within that request limit. Output reads use
+bounded pages with continuation offsets.
+
+The application serves OAuth discovery, client authorization, token exchange,
+and revocation alongside the MCP endpoint. OAuth clients use their own access
+tokens, not website cookies. Keep the existing application HTTPS origin,
+database, and encryption secret configured through the normal runtime setup.
+A local provider fixture verifies protocol and browser behavior without proving
+compatibility with a live OpenRouter account.
 
 ## Explicit-only gstack skills
 

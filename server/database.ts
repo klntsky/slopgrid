@@ -2,8 +2,9 @@ import type Database from "better-sqlite3";
 import { migrateProductionGrid } from "./production-input-migration.js";
 import { selectedReferences } from "./image-settings.js";
 import { defaultJudgeSystemPrompt } from "./parameters.js";
+import { initializeMcpSchema } from "./mcp-database.js";
 
-export const schemaVersion = 20;
+export const schemaVersion = 21;
 
 export function initializeDatabase(db: Database.Database) {
   const version = db.pragma("user_version", { simple: true });
@@ -13,10 +14,16 @@ export function initializeDatabase(db: Database.Database) {
     version !== 14 &&
     version !== 17 &&
     version !== 18 &&
-    version !== 19
+    version !== 19 &&
+    version !== 20
   )
     throw new Error("Unsupported database version");
   db.transaction(() => {
+    if (version === 20) {
+      initializeMcpSchema(db);
+      db.pragma(`user_version = ${schemaVersion}`);
+      return;
+    }
     if (version === 0) initializeSchema(db);
     else if (version === 14) {
       db.exec(`
@@ -64,6 +71,7 @@ export function initializeDatabase(db: Database.Database) {
       WHERE kind='judge' AND json_type(data,'$.input.systemPrompt') IS NULL
     `,
     ).run(defaultJudgeSystemPrompt);
+    initializeMcpSchema(db);
     db.pragma(`user_version = ${schemaVersion}`);
   }).immediate();
 }

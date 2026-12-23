@@ -35,6 +35,7 @@ export async function appFixture(
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     if (application) {
+      await application.mcp.close();
       application.modelCatalog.close();
       const grids = engineStore.db.prepare("SELECT id FROM grids").all() as {
         id: string;
