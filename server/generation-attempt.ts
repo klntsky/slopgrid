@@ -8,7 +8,12 @@ import {
 import type { Provider } from "./provider.js";
 import type { ReferenceInputs } from "./image-references.js";
 import type { InferenceContext } from "./inference.js";
-import { generationBudget, PreparationError } from "./generation-budget.js";
+import {
+  generationBudget,
+  generationBudgetForInput,
+  PreparationError,
+} from "./generation-budget.js";
+import type { SkillContext } from "./skill-context.js";
 import {
   prepareTextInference,
   templateSignature,
@@ -30,6 +35,7 @@ export async function generateAttempt(
   onChunk: (progress: InferenceProgress) => void,
   context: InferenceContext,
   references?: ReferenceInputs,
+  skills?: SkillContext,
 ): Promise<AttemptResult> {
   if (format !== "chat-template")
     return provider.generate(
@@ -42,6 +48,7 @@ export async function generateAttempt(
       references,
       context.beforeRequest,
       taskId,
+      skills,
     );
   const model = (await provider.models()).find(
     (model) => model.id === cell.model,
@@ -51,8 +58,9 @@ export async function generateAttempt(
   let previousPrefixLength = 0;
   const result = await fillChatTemplate(
     cell,
-    (prompt, dollars) => generationBudget(model, prompt, "", dollars),
-    (messages, budget, progress) => {
+    (prompt, dollars) =>
+      generationBudget(model, prompt, skills?.instructions ?? "", dollars),
+    (messages, budget, progress, allowance) => {
       const prepared = prepareTextInference(
         "chat-template",
         { ...cell, prompt: chatText(messages), messages },
@@ -60,6 +68,12 @@ export async function generateAttempt(
         false,
         { sessionId: taskId, previousPrefixLength },
         references,
+        skills && {
+          context: skills,
+          allowance,
+          budgetFor: (inputTokens, dollars) =>
+            generationBudgetForInput(model, inputTokens, dollars),
+        },
       );
       previousPrefixLength = messages.length;
       return provider.request(key, prepared, progress, context);

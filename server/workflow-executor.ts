@@ -11,6 +11,7 @@ import { loadJudgeMessages, releaseJudgeArtifact } from "./judge-artifact.js";
 import { WebsitePreviews } from "./website-previews.js";
 import { token } from "./ids.js";
 import { referenceIds } from "./image-settings.js";
+import { loadSkillContext } from "./skill-context.js";
 
 export type WorkflowExecutionContext = {
   key?: string;
@@ -89,6 +90,7 @@ export function createWorkflowExecutor(store: Store, provider: Provider) {
       const inputReferences = ids.length
         ? await context.retryStorage(() => store.references.loader()(ids))
         : undefined;
+      const skills = await loadSkillContext(store.skills, task.input.skills);
       context.signal.throwIfAborted();
       if (!context.current()) throw new DOMException("Paused", "AbortError");
       const result = await generateAttempt(
@@ -125,6 +127,7 @@ export function createWorkflowExecutor(store: Store, provider: Provider) {
           beforeRequest: context.beforeRequest,
         },
         inputReferences,
+        skills,
       );
       let installed = false;
       let output: GenerationOutput | undefined;

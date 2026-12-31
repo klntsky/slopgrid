@@ -327,6 +327,16 @@ appends one empty question with expected answer YES to the selected rubric.
    - Preserve rubric association when adding or removing cases and swapping axes. New cases follow the case-copy rules in section 3.1, retaining their source case's questions and YES/NO answers; when no source case exists, use the normal empty YES criterion. Replacing a dimension uses the same confirmed value-dropping rules as other case parameters.
    - Resolve the selected rubric against each row-column combination, including variable text and images from either axis. Match result counts, expected answers, and displayed questions to that cell. Changing only its rubric leaves generator artifact reuse available.
 
+### 3.9. Skills
+
+1. Put the optional Skills section immediately above Judge. Accept up to ten public GitHub repositories by web URL or raw Git URL.
+2. Each repository has a revision and a subfolder. A blank revision uses the default branch. The subfolder starts at `skills`; clearing it selects the repository root.
+3. Resolve revisions to commit hashes before saving the grid. Edit and Fork keep the pinned commit and offer the original branch as a revision suggestion when one is known. Compare pinned commits, selected folders, and Skill context when deciding whether to reuse an output.
+4. Reject grid creation if any selected checkout exceeds 2 MB. Load valid Agent Skills from the selected subfolder and skip invalid skill folders. Reading a checkout does not execute repository code.
+5. Offer these Skill context modes for generation:
+   - "Include every skill" adds each skill's full instructions to the initial context.
+   - "Load on demand" adds only skill names and descriptions. During text inference the model can read a skill by name. Image generation supports only "Include every skill".
+
 ## 4. Grid layout and metadata
 
 ### 4.1. Table geometry and gestures

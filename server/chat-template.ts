@@ -24,6 +24,7 @@ export async function fillChatTemplate(
     messages: FilledChatMessage[],
     budget: TextBudget,
     onChunk: (progress: InferenceProgress) => void,
+    allowance: number,
   ) => Promise<{
     files: Record<string, string | Uint8Array>;
     usage?: Cell["usage"];
@@ -47,22 +48,27 @@ export async function fillChatTemplate(
     const allowance = remaining / callsRemaining;
     const budget = budgetFor(prompt, allowance);
     let latest: InferenceProgress | undefined;
-    const result = await run(history, budget, (progress) => {
-      latest = progress;
-      const messages: FilledChatMessage[] = [
-        ...history,
-        { role: "assistant", content: progress.text },
-      ];
-      onChunk({
-        text: JSON.stringify(messages, null, 2),
-        thinking: thinking + progress.thinking,
-        estimatedUsage: sumUsage([
-          ...templateSteps.map((step) => step.usage),
-          progress.estimatedUsage,
-        ]),
-        currentCallCostUsd: progress.estimatedUsage?.costUsd,
-      });
-    });
+    const result = await run(
+      history,
+      budget,
+      (progress) => {
+        latest = progress;
+        const messages: FilledChatMessage[] = [
+          ...history,
+          { role: "assistant", content: progress.text },
+        ];
+        onChunk({
+          text: JSON.stringify(messages, null, 2),
+          thinking: thinking + progress.thinking,
+          estimatedUsage: sumUsage([
+            ...templateSteps.map((step) => step.usage),
+            progress.estimatedUsage,
+          ]),
+          currentCallCostUsd: progress.estimatedUsage?.costUsd,
+        });
+      },
+      allowance,
+    );
     const content = result.files["index.md"];
     if (typeof content !== "string")
       throw new Error("Missing chat completion output.");

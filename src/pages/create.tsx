@@ -1,4 +1,5 @@
 import { ScalarControl } from "../create/scalar-control";
+import { SkillsSection } from "../create/skills-section";
 import { CompleteInputEditor } from "../create/complete-input-editor";
 import { CriteriaEditor } from "../create/criteria-editor";
 import { VariableTextInput } from "../create/variable-input";
@@ -136,6 +137,10 @@ export function Create() {
   const judgeSystemSource = input.parameters.judge_system;
   const inputSource = input.parameters.input;
   const caseLayoutActive = caseSides.length > 0;
+  const promptSectionNumber =
+    3 + Number(!!commonParameters) + Number(caseLayoutActive);
+  const skillsSectionNumber =
+    promptSectionNumber + Number(inputSource.kind === "common");
   function toAxis(parameter: CommonParameterId, side: AxisSide) {
     const previousFocus = document.activeElement;
     if (!dispatch({ type: "to-axis", parameter, side })) return;
@@ -410,9 +415,7 @@ export function Create() {
           <section>
             <div className="section-heading">
               <span className="number">
-                {String(
-                  3 + Number(!!commonParameters) + Number(caseLayoutActive),
-                ).padStart(2, "0")}
+                {String(promptSectionNumber).padStart(2, "0")}
               </span>
               <h2>
                 {isChatFormat(input.format)
@@ -455,15 +458,19 @@ export function Create() {
           </section>
         )}
         {formatSelected && (
+          <SkillsSection
+            sectionNumber={skillsSectionNumber}
+            skills={input.skills}
+            imageOutput={input.format === "image"}
+            showBranchSuggestion={!!draft.sourceGridId}
+            onChange={(skills) => update({ skills })}
+          />
+        )}
+        {formatSelected && (
           <section aria-label="Judge">
             <div className="section-heading" ref={judgeHeader}>
               <span className="number">
-                {String(
-                  3 +
-                    Number(!!commonParameters) +
-                    Number(caseLayoutActive) +
-                    Number(inputSource.kind === "common"),
-                ).padStart(2, "0")}
+                {String(skillsSectionNumber + 1).padStart(2, "0")}
               </span>
               <h2>
                 <label
@@ -570,12 +577,7 @@ export function Create() {
           <section>
             <div className="section-heading">
               <span className="number">
-                {String(
-                  4 +
-                    Number(!!commonParameters) +
-                    Number(caseLayoutActive) +
-                    Number(inputSource.kind === "common"),
-                ).padStart(2, "0")}
+                {String(skillsSectionNumber + 2).padStart(2, "0")}
               </span>
               <h2>Inference provider setup</h2>
             </div>

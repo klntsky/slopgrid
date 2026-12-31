@@ -39,6 +39,7 @@ export function createWorkflow(
           messages: cell.messages,
           budgetUsd: cell.budgetUsd,
           imageSettings: cell.imageSettings,
+          ...(input.skills && { skills: input.skills }),
         },
       };
       tasks.push(generation);

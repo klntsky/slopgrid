@@ -133,7 +133,9 @@ export class Billing {
           save();
         },
         complete: (completion, usage) => {
-          const error = completionFailure(completion.finishReason);
+          const error = completion.continuesWithTools
+            ? undefined
+            : completionFailure(completion.finishReason);
           data = {
             ...data,
             completion,

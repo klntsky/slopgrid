@@ -1,11 +1,20 @@
 import type { PreparedInference } from "./prepared-inference.js";
 import { completionFailure } from "./failures.js";
 import { parseOutput } from "./output-format.js";
-import { generateImage, streamText, Output, jsonSchema } from "ai";
+import {
+  generateImage,
+  streamText,
+  Output,
+  jsonSchema,
+  isStepCount,
+  tool,
+} from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { z } from "zod";
 import type { CallObserver, CallRecorder } from "./billing.js";
 import { upstreamFetch } from "./http.js";
+import { sumUsage } from "./usage.js";
+import { PreparationError } from "./generation-budget.js";
 import {
   type Cell,
   type Completion,
@@ -151,7 +160,9 @@ export async function generateInference(
     if (format === "image") {
       const result = await generateImage({
         model: provider.imageModel(prepared.model),
-        prompt: prepared.prompt,
+        prompt: prepared.skillInstructions
+          ? `${prepared.skillInstructions}\n\n${prepared.prompt}`
+          : prepared.prompt,
         providerOptions: {
           openrouter: {
             ...prepared.image,
@@ -189,8 +200,45 @@ export async function generateInference(
         usage,
       };
     }
-    const { maxOutputTokens, system, schema, options } = prepared.text;
-    const model = provider.chat(prepared.model, options);
+    const {
+      maxOutputTokens,
+      system: outputInstructions,
+      schema,
+      options,
+    } = prepared.text;
+    const { skillTurn } = prepared;
+    const instructions = skillTurn?.context.instructions;
+    const system =
+      outputInstructions && instructions
+        ? `${outputInstructions}\n\n${instructions}`
+        : outputInstructions || instructions || "";
+    const { messages: cachedMessages, ...extraBody } = options.extraBody;
+    const model = provider.chat(
+      prepared.model,
+      cachedMessages && instructions
+        ? {
+            ...options,
+            extraBody: {
+              ...extraBody,
+              messages: [
+                { role: "system", content: instructions },
+                ...cachedMessages,
+              ],
+            },
+          }
+        : options,
+    );
+    const skills = skillTurn?.context.byName;
+    const maxSteps = 8;
+    const initialInputBytes =
+      Buffer.byteLength(prepared.prompt, "utf8") +
+      Buffer.byteLength(system, "utf8");
+    const baseInputTokens = Math.ceil(initialInputBytes / 4) + 8;
+    let remaining = skillTurn?.allowance ?? 0;
+    let inputTokens = baseInputTokens;
+    let limit = maxOutputTokens;
+    let pricing = prepared.pricing;
+    let charge: Cell["usage"];
     let failure: unknown;
     const result = streamText({
       model,
@@ -205,6 +253,82 @@ export async function generateInference(
       ...(schema && {
         output: Output.object({ schema: jsonSchema(schema), name: "website" }),
       }),
+      ...(skills &&
+        skillTurn && {
+          tools: {
+            read_skill: tool({
+              description:
+                "Read the complete instructions for a skill by its exact name.",
+              inputSchema: z.object({ name: z.string().max(64) }),
+              execute: ({ name }) =>
+                skills.get(name) ??
+                `No skill named ${JSON.stringify(name)} is available.`,
+            }),
+          },
+          stopWhen: isStepCount(maxSteps),
+          prepareStep: ({ stepNumber, responseMessages }) => {
+            if (!stepNumber) return;
+            if (remaining <= 0)
+              throw new PreparationError(
+                "The cell budget is exhausted after loading skills.",
+              );
+            const inputBytes =
+              initialInputBytes +
+              Buffer.byteLength(JSON.stringify(responseMessages), "utf8");
+            inputTokens = Math.ceil(inputBytes / 4) + 8;
+            const budget = skillTurn.budgetFor(inputBytes + 256, remaining);
+            pricing = budget.pricing;
+            limit = budget.maxOutputTokens;
+            return {
+              ...(cachedMessages && {
+                model: provider.chat(prepared.model, { ...options, extraBody }),
+              }),
+              ...(stepNumber === maxSteps - 1 && { activeTools: [] }),
+              maxOutputTokens: limit,
+              providerOptions: budget.maxPrice && {
+                openrouter: { provider: { max_price: budget.maxPrice } },
+              },
+            };
+          },
+          onStepEnd: (step) => {
+            const { inputTokens, outputTokens, outputTokenDetails } =
+              step.usage;
+            const costUsd = reportedCost(
+              step.providerMetadata?.openrouter?.usage,
+            );
+            const used = { inputTokens, outputTokens, costUsd };
+            call?.update({ generationId: step.response.id });
+            recordCompletion(
+              {
+                phase: "direct",
+                finishReason: step.finishReason,
+                rawFinishReason: step.rawFinishReason,
+                reasoningTokens: outputTokenDetails.reasoningTokens,
+                ...(step.finishReason === "tool-calls" && {
+                  continuesWithTools: true,
+                }),
+              },
+              used,
+            );
+            call = undefined;
+            charge = charge ? sumUsage([charge, used]) : used;
+            const estimated =
+              pricing && inputTokens !== undefined && outputTokens !== undefined
+                ? inputTokens * pricing.prompt +
+                  outputTokens * pricing.completion +
+                  (pricing.request ?? 0)
+                : undefined;
+            if (
+              step.finishReason === "tool-calls" &&
+              costUsd === undefined &&
+              estimated === undefined
+            )
+              throw new PreparationError(
+                "Could not determine the remaining budget after loading a skill.",
+              );
+            remaining -= costUsd ?? estimated ?? 0;
+          },
+        }),
       maxOutputTokens,
       maxRetries: 0,
       abortSignal: signal,
@@ -212,12 +336,6 @@ export async function generateInference(
         failure = error;
       },
     });
-    // Approximate tokens from UTF-8 bytes; final provider usage replaces this.
-    const inputTokens =
-      Math.ceil(Buffer.byteLength(prepared.prompt + system, "utf8") / 4) + 8;
-    const inputCost =
-      prepared.pricing &&
-      inputTokens * prepared.pricing.prompt + (prepared.pricing.request ?? 0);
     let text = "",
       thinking = "",
       outputBytes = 0;
@@ -232,19 +350,25 @@ export async function generateInference(
         if (!delta) continue;
         thinking += delta;
         outputBytes += Buffer.byteLength(delta, "utf8");
-      } else if (chunk.type !== "start-step") continue;
+      } else if (chunk.type === "start-step") {
+        text = "";
+        outputBytes = 0;
+      } else continue;
       const outputTokens = Math.ceil(outputBytes / 4);
+      const active = {
+        inputTokens,
+        outputTokens,
+        costUsd: pricing
+          ? inputTokens * pricing.prompt +
+            outputTokens * pricing.completion +
+            (pricing.request ?? 0)
+          : undefined,
+      };
       onChunk({
         text,
         thinking,
-        estimatedUsage: {
-          inputTokens,
-          outputTokens,
-          costUsd:
-            inputCost !== undefined && prepared.pricing
-              ? inputCost + outputTokens * prepared.pricing.completion
-              : undefined,
-        },
+        estimatedUsage: charge ? sumUsage([charge, active]) : active,
+        ...(skills && { currentCallCostUsd: active.costUsd }),
       });
     }
     const [streamUsage, metadata, finishReason, rawFinishReason] =
@@ -255,20 +379,23 @@ export async function generateInference(
         optional(result.rawFinishReason),
       ]);
     const streamResponse = await optional(result.response);
-    if (streamResponse?.id) call?.update({ generationId: streamResponse.id });
-    recordCompletion(
-      {
-        phase: "direct",
-        finishReason,
-        rawFinishReason,
-        reasoningTokens: streamUsage?.outputTokenDetails.reasoningTokens,
-      },
-      streamUsage && {
-        inputTokens: streamUsage.inputTokens,
-        outputTokens: streamUsage.outputTokens,
-        costUsd: reportedCost(metadata?.openrouter?.usage),
-      },
-    );
+    if (skills) usage = charge;
+    else {
+      if (streamResponse?.id) call?.update({ generationId: streamResponse.id });
+      recordCompletion(
+        {
+          phase: "direct",
+          finishReason,
+          rawFinishReason,
+          reasoningTokens: streamUsage?.outputTokenDetails.reasoningTokens,
+        },
+        streamUsage && {
+          inputTokens: streamUsage.inputTokens,
+          outputTokens: streamUsage.outputTokens,
+          costUsd: reportedCost(metadata?.openrouter?.usage),
+        },
+      );
+    }
     if (failure) {
       if (
         failure !== null &&
@@ -281,16 +408,13 @@ export async function generateInference(
     }
     if (
       finishReason === "length" &&
-      maxOutputTokens !== undefined &&
+      limit !== undefined &&
       !text.trim() &&
-      (streamUsage?.outputTokenDetails.reasoningTokens ?? 0) >= maxOutputTokens
+      (streamUsage?.outputTokenDetails.reasoningTokens ?? 0) >= limit
     ) {
-      const limit =
-        maxOutputTokens >= 1000
-          ? `${maxOutputTokens / 1000}K`
-          : String(maxOutputTokens);
+      const label = limit >= 1000 ? `${limit / 1000}K` : String(limit);
       throw new Error(
-        `The model spent all of its ${limit} output token limit on thinking without producing output - this is a common failure mode of some models indicating that the thinking level is too high for the task`,
+        `The model spent all of its ${label} output token limit on thinking without producing output - this is a common failure mode of some models indicating that the thinking level is too high for the task`,
       );
     }
     requireSuccess(finishReason);

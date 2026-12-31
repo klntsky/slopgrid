@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { skillSettingsSchema, type SkillSettings } from "../shared/skills.js";
 import {
   imageKinds,
   validImageSetting,
@@ -200,6 +201,7 @@ const draftGridFields = {
     .optional(),
   parameters: parameterSourcesSchema,
   judge: z.boolean().default(false),
+  skills: skillSettingsSchema.optional(),
   parallelWorkers: z.number().int().min(1).optional(),
 };
 export const gridDraftSchema = z
@@ -283,6 +285,21 @@ export const gridSchema = gridInputSchema
           inclusive: true,
           path: [side],
         });
+    }
+    if (g.skills?.repositories.length) {
+      for (const [index, repository] of g.skills.repositories.entries())
+        if (!repository.url.trim())
+          issue("Enter a GitHub repository URL.", [
+            "skills",
+            "repositories",
+            index,
+            "url",
+          ]);
+      if (g.format === "image" && g.skills.context === "on-demand")
+        issue("Image generation does not support loading skills on demand.", [
+          "skills",
+          "context",
+        ]);
     }
     const applicable = new Set<keyof ParameterValues>([
       "input",
@@ -476,6 +493,7 @@ export type Completion = {
   finishReason?: string;
   rawFinishReason?: string;
   reasoningTokens?: number;
+  continuesWithTools?: true;
 };
 export type InferenceProgress = {
   text: string;
@@ -544,7 +562,7 @@ export type Task<Input, Output> = WorkflowState & {
 export type GenerationParameters = Pick<
   Cell,
   "model" | "effort" | "prompt" | "messages" | "budgetUsd" | "imageSettings"
->;
+> & { skills?: SkillSettings };
 export type GenerationInput = GenerationParameters & {
   format: GridInput["format"];
 };

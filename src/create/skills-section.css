@@ -1,0 +1,36 @@
+.skills-context {
+  max-width: 280px;
+}
+
+.skills-repository {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+
+.skills-repository-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.skills-repository-fields label {
+  margin-bottom: 0;
+}
+
+.skills-repository > .text-button {
+  margin-top: 6px;
+}
+
+.skills-branch {
+  display: block;
+  padding: 6px 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+@media (max-width: 700px) {
+  .skills-repository-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

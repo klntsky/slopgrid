@@ -35,6 +35,7 @@ export type Config = {
   secret: Buffer;
   outputsPath?: string;
   provider?: Provider;
+  skillFetch?: typeof fetch;
   authURL?: string;
   generation: GenerationAPI;
 };
@@ -45,7 +46,12 @@ export function createApp(config: Config) {
     config.github?.clientSecret ?? process.env.GITHUB_CLIENT_SECRET,
   );
   const app = express();
-  const store = new Store(config.database, config.secret, config.outputsPath);
+  const store = new Store(
+    config.database,
+    config.secret,
+    config.outputsPath,
+    config.skillFetch,
+  );
   const provider =
     config.provider ?? new Provider(process.env.OPENROUTER_BASE_URL);
   const modelCatalog = createModelCatalog(provider);
@@ -97,13 +103,9 @@ export function createApp(config: Config) {
     }),
   );
   app.use(
-    createIdentityRoutes(
-      store,
-      session,
-      rate,
-      origin.origin,
-      [githubProvider(credentials)],
-    ),
+    createIdentityRoutes(store, session, rate, origin.origin, [
+      githubProvider(credentials),
+    ]),
   );
   app.use(createManualKeyRoutes(provider, session, rate));
   app.use(createModelRoutes(modelCatalog));
