@@ -554,6 +554,7 @@ export type Cell = {
     maxOutputTokens?: number;
     templateSteps?: TemplateStep[];
     files: string[];
+    skillsRead?: string[];
   };
   estimatedUsage?: Cell["usage"];
   currentCallCostUsd?: number;

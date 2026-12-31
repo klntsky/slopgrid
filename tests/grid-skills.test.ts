@@ -48,6 +48,9 @@ function skillGitHub() {
       Buffer.from(
         zipSync({
           [`${root}/skills/draw-cat/SKILL.md`]: strToU8(file(sha)),
+          [`${root}/skills/pick-colors/SKILL.md`]: strToU8(
+            "---\nname: pick-colors\ndescription: How to pick colors.\n---\n\nColor instructions.\n",
+          ),
           [`${root}/skills/invalid/SKILL.md`]: strToU8("No frontmatter"),
           ...(sha === oversized && {
             [`${root}/not-a-skill.bin`]: new Uint8Array(2_000_001),
@@ -130,19 +133,22 @@ async function skillsFixture(t: TestContext) {
     calls.push(call);
     const askForSkill =
       call.tools?.length && !call.messages.some(({ role }) => role === "tool");
+    const names = JSON.stringify(call.messages.at(-1)?.content).includes(
+      "Pick colors",
+    )
+      ? ["pick-colors", "draw-cat"]
+      : ["draw-cat", "missing", "draw-cat"];
     const delta = askForSkill
       ? {
-          tool_calls: [
-            {
-              index: 0,
-              id: "skill-1",
-              type: "function",
-              function: {
-                name: "read_skill",
-                arguments: '{"name":"draw-cat"}',
-              },
+          tool_calls: names.map((name, index) => ({
+            index,
+            id: `skill-${index}`,
+            type: "function",
+            function: {
+              name: "read_skill",
+              arguments: JSON.stringify({ name }),
             },
-          ],
+          })),
         }
       : {
           content:
@@ -224,11 +230,21 @@ async function skillsFixture(t: TestContext) {
     );
     return grid;
   }
-  return { github, calls, imagePrompts, store, create, settle };
+  async function viewSkills(id: string) {
+    const response = await fetch(`${origin}/api/grids/${id}`, {
+      headers: { cookie: `slopgrid=${owner}` },
+    });
+    assert.equal(response.status, 200);
+    const grid = (await response.json()) as {
+      cells: { skillsRead?: string[] }[];
+    };
+    return grid.cells.map(({ skillsRead }) => skillsRead);
+  }
+  return { github, calls, imagePrompts, store, create, settle, viewSkills };
 }
 
 test("skill checkouts pin defaults, follow moved branches, and gate inference and artifact reuse", async (t) => {
-  const { github, calls, imagePrompts, store, create, settle } =
+  const { github, calls, imagePrompts, store, create, settle, viewSkills } =
     await skillsFixture(t);
   function submit(
     context: SkillSettings["context"],
@@ -241,6 +257,16 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
       currentDefinition({
         format,
         parameters: {
+          ...(format === "chat-template" && {
+            input: {
+              kind: "common",
+              value: [
+                { role: "user", content: "Draw a cat" },
+                { role: "unfilled", content: "" },
+                { role: "user", content: "Pick colors" },
+              ],
+            },
+          }),
           skills: {
             kind: "common",
             value: {
@@ -270,6 +296,7 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
     return settle(await submit(context, revision, source, format));
   }
   const original = await generate("include", "");
+  assert.deepEqual(await viewSkills(original.id), [undefined]);
   const pinned = parameterValue(original.input, "skills", 0, 0)
     ?.repositories[0];
   assert.equal(pinned?.revision, first);
@@ -311,8 +338,10 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
     new RegExp(`Private instructions for ${second}`),
   );
   assert.equal(lazy.cells[0].usage?.costUsd, 0.002);
+  assert.deepEqual(await viewSkills(lazy.id), [["draw-cat"]]);
 
-  await generate("on-demand", second, undefined, "chat-template");
+  const chat = await generate("on-demand", second, undefined, "chat-template");
+  assert.deepEqual(await viewSkills(chat.id), [["draw-cat", "pick-colors"]]);
   assert.match(JSON.stringify(calls[4].messages[0]), /How to draw a cat/);
   assert.doesNotMatch(
     JSON.stringify(calls[4].messages),
@@ -345,7 +374,7 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
   const rejected = await submit("include", oversized);
   assert.equal(rejected.status, 400);
   assert.match(await rejected.text(), /2 MB/);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 8);
   assert.equal(store.all().length, 7);
 });
 
@@ -403,7 +432,8 @@ test("revision variables count as case inputs and report unknown tokens and imag
 });
 
 test("whole skill setups and text-variable revisions isolate judged generation and reuse matching commits", async (t) => {
-  const { github, calls, store, create, settle } = await skillsFixture(t);
+  const { github, calls, store, create, settle, viewSkills } =
+    await skillsFixture(t);
   github.advance();
   const input = currentDefinition({
     judge: true,
@@ -477,6 +507,17 @@ test("whole skill setups and text-variable revisions isolate judged generation a
     fork.cells.map((cell) => cell.artifactId),
     [...ids].reverse(),
   );
+  assert.deepEqual(await viewSkills(fork.id), [
+    undefined,
+    undefined,
+    undefined,
+    ["draw-cat"],
+    ["draw-cat"],
+    ["draw-cat"],
+    undefined,
+    undefined,
+    undefined,
+  ]);
   assert.equal(generatorCalls().length, before);
   assert.deepEqual(github.downloads.sort(), [first, second]);
 });

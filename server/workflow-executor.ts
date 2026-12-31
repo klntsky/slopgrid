@@ -147,6 +147,7 @@ export function createWorkflowExecutor(store: Store, provider: Provider) {
             maxOutputTokens: result.maxOutputTokens,
             templateSteps: result.templateSteps,
             files: Object.keys(result.files).sort(),
+            skillsRead: result.skillsRead,
           },
           thinkingId: task.progress?.thinkingId,
           thinkingSourceId: task.progress?.thinkingSourceId,

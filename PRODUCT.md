@@ -337,6 +337,7 @@ appends one empty question with expected answer YES to the selected rubric.
 6. Offer these Skill context modes for generation:
    - "Include every skill" adds each skill's full instructions to the initial context.
    - "Load on demand" adds only skill names and descriptions. During text inference the model can read a skill by name. Image generation supports only "Include every skill".
+7. When a completed output used on-demand skills, show an icon next to Open output in its cell footer. Hover on desktop or tap on mobile to see the unique names of the skills the model read. Reopening or reusing the output preserves the list.
 
 ## 4. Grid layout and metadata
 

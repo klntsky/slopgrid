@@ -278,6 +278,7 @@ export class Provider {
     files: Record<string, string | Uint8Array>;
     mediaType?: string;
     usage?: Cell["usage"];
+    skillsRead?: string[];
   }> {
     const prepared = await this.prepare(format, cell, references, skills);
     const result = await this.request(key, prepared, onChunk, {

@@ -112,6 +112,7 @@ export async function generateInference(
   files: Record<string, string | Uint8Array>;
   mediaType?: string;
   usage?: Cell["usage"];
+  skillsRead?: string[];
 }> {
   const { format } = prepared;
   const { signal } = context;
@@ -229,6 +230,7 @@ export async function generateInference(
         : options,
     );
     const skills = skillTurn?.context.byName;
+    let skillsRead: Set<string> | undefined;
     const maxSteps = 8;
     const initialInputBytes =
       Buffer.byteLength(prepared.prompt, "utf8") +
@@ -260,9 +262,13 @@ export async function generateInference(
               description:
                 "Read the complete instructions for a skill by its exact name.",
               inputSchema: z.object({ name: z.string().max(64) }),
-              execute: ({ name }) =>
-                skills.get(name) ??
-                `No skill named ${JSON.stringify(name)} is available.`,
+              execute: ({ name }) => {
+                const instructions = skills.get(name);
+                if (instructions === undefined)
+                  return `No skill named ${JSON.stringify(name)} is available.`;
+                (skillsRead ??= new Set()).add(name);
+                return instructions;
+              },
             }),
           },
           stopWhen: isStepCount(maxSteps),
@@ -421,6 +427,7 @@ export async function generateInference(
     return {
       files: parseOutput(format, text),
       usage,
+      ...(skillsRead && { skillsRead: [...skillsRead] }),
     };
   } catch (error) {
     call?.fail(error, signal?.aborted === true);
