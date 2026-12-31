@@ -2,6 +2,7 @@ import { createFrontendRoutes } from "./frontend.js";
 import { createGridBootstrap } from "./grid-bootstrap.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createApp } from "./app.js";
+import { createDemoOutputOriginResolver } from "./demo-output-ipc.js";
 import { generationClient } from "./generation-client.js";
 import { runtimeConfig } from "./runtime-config.js";
 
@@ -38,6 +39,10 @@ async function start() {
       !origin.startsWith("https://"))
   )
     throw new Error("Set HTTPS APP_ORIGIN and OUTPUT_DOMAIN in production");
+  const resolveDemoOutputOrigin =
+    process.env.DEMO_TAILNET_OUTPUTS === "1"
+      ? createDemoOutputOriginResolver()
+      : undefined;
   const config = runtimeConfig();
   const generation = generationClient(config.socket);
   await generation.status();
@@ -45,6 +50,7 @@ async function start() {
     authURL: process.env.OPENROUTER_AUTH_URL,
     origin,
     outputDomain,
+    resolveDemoOutputOrigin,
     ...config,
     generation,
   });
@@ -71,7 +77,11 @@ async function start() {
     if (!response.destroyed) app(request, response);
   pendingRequests.length = 0;
   console.log(`slopgrid: ${origin}`);
-  process.send?.({ type: "ready", port });
+  process.send?.({
+    type: "ready",
+    port,
+    ...(resolveDemoOutputOrigin && { demoTailnetOutputs: true }),
+  });
   // SSE clients reconnect to the replacement web process and receive an engine snapshot.
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, async () => {

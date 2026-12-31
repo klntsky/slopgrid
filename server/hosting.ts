@@ -4,7 +4,7 @@ import type { Store } from "./store.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { createHtmlHosts } from "./hosts.js";
 import type { OutputAccess } from "./output-access.js";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { websiteHtml } from "./website-html.js";
 
 export function createHostDispatcher(
@@ -14,16 +14,21 @@ export function createHostDispatcher(
   rate: RateLimiter,
   generation: GenerationAPI,
   access: OutputAccess,
+  demoOutput = false,
 ): RequestHandler {
   const secure = origin.protocol === "https:";
+  const frameSource = demoOutput
+    ? `https://${origin.hostname}:*`
+    : htmlHosts.frameSource;
   return async (req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "no-referrer");
     const host = req.get("host")?.toLowerCase();
     if (host === origin.host) {
+      if (demoOutput) res.set("Origin-Agent-Cluster", "?1");
       res.set(
         "Content-Security-Policy",
-        `default-src 'self'; script-src 'self'${process.env.NODE_ENV !== "production" ? " 'unsafe-inline'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' ${htmlHosts.frameSource}; connect-src 'self'${process.env.NODE_ENV !== "production" ? " ws:" : ""}; base-uri 'none'; object-src 'none'; frame-ancestors 'none'`,
+        `default-src 'self'; script-src 'self'${process.env.NODE_ENV !== "production" ? " 'unsafe-inline'" : ""}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self' ${frameSource}; connect-src 'self'${process.env.NODE_ENV !== "production" ? " ws:" : ""}; base-uri 'none'; object-src 'none'; frame-ancestors 'none'`,
       );
       if (secure) res.set("Strict-Transport-Security", "max-age=31536000");
       return next();
@@ -72,7 +77,7 @@ export function createHostDispatcher(
         : await generation.previewPath({ cellId: id, path });
     if (!file) return res.sendStatus(404);
     if (path.endsWith(".html")) {
-      const html = websiteHtml(readFileSync(file, "utf8"), origin.origin);
+      const html = websiteHtml(await readFile(file, "utf8"), origin.origin);
       return res.type("html").send(html);
     }
     // OutputFiles confines this path to generated files, including hidden storage roots.

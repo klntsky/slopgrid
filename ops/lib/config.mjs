@@ -58,13 +58,10 @@ export function demoStateRoot(root = projectRoot, inherited = process.env) {
 }
 
 export function loadDemoConfig(root = projectRoot, inherited = process.env, options = {}) {
-  const values = demoValues(root, inherited),
-    envFile = values.OPS_DEMO_ENV_FILE,
-    port = values.OPS_DEMO_HTTPS_PORT;
-  if (typeof envFile !== "string" || !isAbsolute(envFile) || /[\n\r\0]/.test(envFile))
-    throw new Error("Demo requires OPS_DEMO_ENV_FILE as an absolute local private env path");
-  if (typeof port !== "string" || !/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)
-    throw new Error("Demo requires OPS_DEMO_HTTPS_PORT as an integer from 1 to 65535");
+  const values = demoValues(root, inherited);
+  const port = values.OPS_DEMO_HTTPS_PORT;
+  if (port !== undefined && (typeof port !== "string" || !/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
+    throw new Error("OPS_DEMO_HTTPS_PORT must be an integer from 1 to 65535");
   const githubSource = {
     host: values.OPS_HOST,
     nodePath: values.OPS_NODE_PATH,
@@ -91,7 +88,9 @@ export function loadDemoConfig(root = projectRoot, inherited = process.env, opti
   return {
     repository: root,
     demo: {
-      envFile, httpsPort: Number(port), stateRoot: stateRoot(values),
+      httpsPort: port === undefined ? null : Number(port),
+      stateRoot: stateRoot(values),
+      portDirectory: join(stateRoot({ ...values, OPS_DEMO_STATE_ROOT: undefined }), ".website-ports"),
       githubSource,
       ...(stagingSource ? { stagingSource } : {}),
     },

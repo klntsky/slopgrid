@@ -107,14 +107,17 @@ storage protects the copied session credentials and encryption key. Importing
 data does not authorize a new anonymous browser to read private staging grids.
 
 The systemd user manager owns the demo process group and enforces its lifetime
-outside the initiating command. Tailscale owns the private HTTPS listener through
-the foreground Serve session in that group. Stopping the group removes that
-session without changing unrelated listeners. Operations records the stopped
-lifecycle while retaining application data and its encryption key.
+outside the initiating command. Tailscale Serve handles the app listener. The
+demo supervisor owns the separate website listeners and binds them only to the
+node's Tailnet addresses. The application authorizes a cell before requesting
+a listener. Each listener forwards requests for that cell and keeps application
+session cookies out of the generated-site request path. Stopping the group
+removes its listeners without changing unrelated services. Operations retains
+application data and its encryption key.
 
 Runtime observation matches the service invocation to its run record so a later
 demo cannot make an older run appear active. Host administration owns user-manager
-availability, Tailscale permission, OAuth registration, and output-host routing.
+availability, Tailnet access policy, and OAuth registration.
 
 ## Observation and recovery
 

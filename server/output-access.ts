@@ -7,13 +7,17 @@ import type { Store, Session } from "./store.js";
 import { cookieMaxAge, type SessionReader } from "./session.js";
 import type { createHtmlHosts } from "./hosts.js";
 
+export type ResolveDemoOutputOrigin = (cellId: string) => Promise<string>;
+
 export function createOutputAccess(
   store: Store,
   session: SessionReader,
   hosts: ReturnType<typeof createHtmlHosts>,
   secret: Buffer,
+  demo?: { appOrigin: URL; resolve: ResolveDemoOutputOrigin },
 ) {
-  const cookieName = "__Host-slopgrid-output";
+  const cookieName = (cellId: string) =>
+    demo ? `__Host-slopgrid-output-${cellId}` : "__Host-slopgrid-output";
   const grants = new Map<
     string,
     {
@@ -47,12 +51,13 @@ export function createOutputAccess(
     return id;
   }
   function viewer(req: Request, cellId: string) {
+    const prefix = cookieName(cellId) + "=";
     const value = req
       .get("cookie")
       ?.split(";")
       .map((part) => part.trim())
-      .find((part) => part.startsWith(cookieName + "="))
-      ?.slice(cookieName.length + 1);
+      .find((part) => part.startsWith(prefix))
+      ?.slice(prefix.length);
     if (!value) return;
     try {
       const [scope, sessionId] = JSON.parse(
@@ -67,7 +72,7 @@ export function createOutputAccess(
     }
   }
   return {
-    open(req: Request, res: Response) {
+    async open(req: Request, res: Response) {
       res.set("Cache-Control", "no-store");
       const cellId = String(req.params.id);
       const owner = store.outputMetadata(cellId);
@@ -81,7 +86,22 @@ export function createOutputAccess(
         !safePath(path)
       )
         return res.sendStatus(404);
-      const target = new URL(hosts.url(cellId));
+      let target: URL;
+      if (demo) {
+        try {
+          target = new URL(await demo.resolve(cellId));
+          if (
+            target.protocol !== "https:" ||
+            target.hostname !== demo.appOrigin.hostname ||
+            target.port === demo.appOrigin.port ||
+            target.href !== `${target.origin}/`
+          )
+            throw new Error("Invalid demo website origin");
+        } catch (error) {
+          console.error("Demo website origin unavailable", error);
+          return res.status(503).send("Website is temporarily unavailable.");
+        }
+      } else target = new URL(hosts.url(cellId));
       if (owner.published) {
         target.pathname = "/" + path;
         return res.redirect(target.href);
@@ -105,7 +125,7 @@ export function createOutputAccess(
         return res.sendStatus(404);
       }
       res.cookie(
-        cookieName,
+        cookieName(cellId),
         encrypt(JSON.stringify([cellId, grant.sessionId]), secret),
         {
           httpOnly: true,

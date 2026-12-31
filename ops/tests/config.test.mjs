@@ -75,7 +75,7 @@ test("missing root settings fail closed without an external JSON fallback", (t) 
 test("demo configuration requires valid staging data paths without production settings", (t) => {
   const root = directory(t),
     values = {
-      HOME: root, OPS_DEMO_ENV_FILE: join(root, "demo/runtime.env"), OPS_DEMO_HTTPS_PORT: "8443",
+      HOME: root, OPS_DEMO_HTTPS_PORT: "8443",
       OPS_HOST: "fixture.invalid", OPS_NODE_PATH: "/usr/bin:/bin",
       OPS_STAGING_ENV_FILE: join(root, "staging.env"),
       OPS_STAGING_APPLICATION_ROOT: join(root, "app"), OPS_STAGING_CONFIG: join(root, "config"),
@@ -88,10 +88,8 @@ test("demo configuration requires valid staging data paths without production se
   });
   assert.equal(loadDemoConfig(root, { ...values, XDG_STATE_HOME: join(root, "xdg") }).demo.stateRoot, join(root, "xdg/slopgrid/demos"));
   assert.equal(loadDemoConfig(root, { ...values, OPS_DEMO_STATE_ROOT: join(root, "custom") }).demo.stateRoot, join(root, "custom"));
+  assert.equal(loadDemoConfig(root, { ...values, OPS_DEMO_HTTPS_PORT: undefined }).demo.httpsPort, null);
   for (const demo of [
-    { OPS_DEMO_ENV_FILE: undefined },
-    { OPS_DEMO_HTTPS_PORT: undefined },
-    { OPS_DEMO_ENV_FILE: "relative.env" },
     { OPS_DEMO_STATE_ROOT: "relative" },
     ...["OPS_HOST", "OPS_NODE_PATH", "OPS_STAGING_ENV_FILE"].flatMap(
       (key) => [undefined, "", " ", 123, "invalid\u0001value"].map((value) => ({ [key]: value })),
@@ -116,7 +114,7 @@ test("demo configuration requires valid staging data paths without production se
 test("explicit fresh and retained demo selections ignore staging data settings, not GitHub requirements", (t) => {
   const root = directory(t),
     values = {
-      HOME: root, OPS_DEMO_ENV_FILE: join(root, "demo.env"), OPS_DEMO_HTTPS_PORT: "8443",
+      HOME: root,
       OPS_HOST: "fixture.invalid", OPS_NODE_PATH: "/usr/bin:/bin",
       OPS_STAGING_ENV_FILE: join(root, "staging.env"),
     };
