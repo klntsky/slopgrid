@@ -11,6 +11,7 @@ import {
   type CommonParameterId,
 } from "../server/parameters.js";
 import { generatorInputEntries } from "../server/generator-input.js";
+import type { SkillSettings } from "./skills.js";
 
 export type ParameterDisplayPart = {
   [K in ParameterId]: { kind: K; value: ParameterValues[K] };
@@ -34,6 +35,22 @@ function part<K extends ParameterId>(
   return { kind, value } as ParameterDisplayPart;
 }
 
+export function displaySkillSetup(settings: SkillSettings): string {
+  return (
+    settings.repositories
+      .map(({ url, revision, folder }) => {
+        const repo = url
+          .replace(/^(?:.*\/\/)?(?:git@)?github\.com[/:]/i, "")
+          .replace(/\.git\/?$|\/$/i, "");
+        const ref = /^[a-f\d]{40}$/i.test(revision)
+          ? revision.slice(0, 8)
+          : revision;
+        return `${repo}${ref ? `@${ref}` : ""}${folder && folder !== "skills" ? ` (${folder})` : ""}`;
+      })
+      .join(", ") || "No skills"
+  );
+}
+
 function downloadPart(part: ParameterDisplayPart): string {
   switch (part.kind) {
     case "input":
@@ -52,6 +69,8 @@ function downloadPart(part: ParameterDisplayPart): string {
         .join(" ");
     case "judge_criteria":
       return part.value.map((criterion) => criterion.text).join(" ");
+    case "skills":
+      return displaySkillSetup(part.value);
     default:
       return part.value;
   }
@@ -93,6 +112,12 @@ export function gridDisplay(input: GridInput): GridDisplay {
   const common: ParameterDisplayPart[] = [];
   for (const kind of Object.keys(input.parameters) as CommonParameterId[]) {
     const source = input.parameters[kind];
+    if (
+      kind === "skills" &&
+      input.parameters.skills?.kind === "common" &&
+      !input.parameters.skills.value.repositories.length
+    )
+      continue;
     if (source?.kind === "common") common.push(part(kind, source.value));
   }
   return {

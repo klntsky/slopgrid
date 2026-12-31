@@ -1,17 +1,18 @@
 import { normalizeImageSettings } from "./image-settings.js";
 import type { ReferenceInputs } from "./image-references.js";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { GenerationParameters, GridInput } from "./domain.js";
 import type { TextBudget } from "./generation-budget.js";
 import { instruction, websiteSchema } from "./output-format.js";
 import { canonical } from "../shared/canonical.js";
 import { chatMessages } from "./chat-messages.js";
-import { skillIdentity, type SkillContext } from "./skill-context.js";
+import { skillIdentity } from "../shared/generation-key.js";
+import type { SkillContext } from "./skill-context.js";
 
 const dependencies = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  await readFile(new URL("../package.json", import.meta.url), "utf8"),
 ).dependencies;
 // Bump the local revision when adapter semantics change without an SDK update.
 const adapterVersion = `1/ai:${dependencies.ai}/openrouter:${dependencies["@openrouter/ai-sdk-provider"]}`;

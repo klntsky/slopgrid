@@ -42,7 +42,7 @@ type CaseValueAction = {
 }[ParameterId];
 export type ScalarParameterId = Exclude<
   CommonParameterId,
-  "input" | "judge_criteria" | "judge_system"
+  "input" | "judge_criteria" | "judge_system" | "skills"
 >;
 type CaseValuesAction = {
   [K in ScalarParameterId]: {
@@ -416,7 +416,11 @@ export function reduceInput(
       );
     }
     case "common":
-      if (input.parameters[action.parameter]?.kind !== "common") return input;
+      if (
+        input.parameters[action.parameter]?.kind !== "common" &&
+        !(action.parameter === "skills" && !input.parameters.skills)
+      )
+        return input;
       return {
         ...input,
         parameters: {
@@ -427,7 +431,8 @@ export function reduceInput(
     case "to-axis":
       if (
         !isCaseAxis(input, action.side) ||
-        input.parameters[action.parameter]?.kind !== "common"
+        (input.parameters[action.parameter]?.kind !== "common" &&
+          !(action.parameter === "skills" && !input.parameters.skills))
       )
         return input;
       return own(input, action.parameter, action.side);
@@ -462,7 +467,8 @@ export function reduceInput(
         !source ||
         action.parameter === "judge_criteria" ||
         action.parameter === "judge_system" ||
-        action.parameter === "input"
+        action.parameter === "input" ||
+        action.parameter === "skills"
       )
         return input;
       if (source?.kind === action.side && !isCaseAxis(input, action.side))

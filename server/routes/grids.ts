@@ -30,7 +30,7 @@ import { token } from "../ids.js";
 import { creationRequest } from "../creation-request.js";
 import { isGridSlug, slugNamingError } from "../../shared/grid-slug.js";
 import { SkillCheckoutError } from "../skill-checkouts.js";
-import type { PinnedSkillRepository } from "../../shared/skills.js";
+import { pinGridSkills } from "../grid-skills.js";
 
 export function createGridRoutes({
   store,
@@ -210,7 +210,7 @@ export function createGridRoutes({
       return res
         .status(429)
         .json({ error: "Grid limit reached. Try again in an hour." });
-    const hasSkills = !!input.skills?.repositories.length;
+    const hasSkills = prepared.cells.some((cell) => cell.skills);
     const capacity = hasSkills
       ? await checkInferenceCapacity(
           provider,
@@ -221,34 +221,14 @@ export function createGridRoutes({
         )
       : undefined;
     if (hasSkills && !capacity) return;
-    if (input.skills?.repositories.length) {
-      const repositories: PinnedSkillRepository[] = [];
-      for (const { branch, ...repository } of input.skills.repositories) {
-        const url = repository.url.trim();
-        const revision = repository.revision.trim().toLowerCase();
-        const matching = source?.input.skills?.repositories.filter(
-          (prior) => prior.url === url && prior.revision === revision,
-        );
-        const saved =
-          matching?.find((prior) => branch && prior.branch === branch) ??
-          matching?.find(
-            (prior) => prior.folder === repository.folder.trim(),
-          ) ??
-          (matching?.length === 1 ? matching[0] : undefined);
-        try {
-          repositories.push(
-            await store.skills.resolve({
-              ...repository,
-              branch: saved?.branch,
-            }),
-          );
-        } catch (error) {
-          if (!(error instanceof SkillCheckoutError)) throw error;
-          return res.status(error.status).json({ error: error.message });
-        }
+    if (hasSkills) {
+      try {
+        await pinGridSkills(store.skills, input, prepared.cells, source?.input);
+      } catch (error) {
+        if (!(error instanceof SkillCheckoutError)) throw error;
+        return res.status(error.status).json({ error: error.message });
       }
-      input.skills = { context: input.skills.context, repositories };
-    } else delete input.skills;
+    }
     const cells = prepared.cells.map((cell) => ({ ...cell, id: token() }));
     const tasks = createWorkflow(input, cells);
     const g: Grid & { input: ValidatedGridInput } = {

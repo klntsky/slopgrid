@@ -1,10 +1,29 @@
+.skills-editor {
+  container-type: inline-size;
+}
+
 .skills-context {
   max-width: 280px;
 }
 
+.skills-repositories {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
 .skills-repository {
-  min-width: 0;
-  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.skills-repository + .skills-repository {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
 
 .skills-repository-fields {
@@ -17,8 +36,9 @@
   margin-bottom: 0;
 }
 
-.skills-repository > .text-button {
-  margin-top: 6px;
+.skills-repository-fields .skills-revision-hint {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .skills-branch {
@@ -29,7 +49,7 @@
   text-align: left;
 }
 
-@media (max-width: 700px) {
+@container (max-width: 540px) {
   .skills-repository-fields {
     grid-template-columns: minmax(0, 1fr);
   }

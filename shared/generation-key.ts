@@ -1,6 +1,19 @@
 import type { Cell, GenerationParameters, GridInput } from "../server/domain";
 import { normalizeImageSettings } from "../server/image-settings";
 import { canonical } from "./canonical";
+import type { SkillSettings } from "./skills";
+
+export function skillIdentity(settings?: SkillSettings) {
+  if (!settings?.repositories.length) return;
+  return {
+    context: settings.context,
+    sources: settings.repositories.map(({ revision, folder, url }) =>
+      /^[a-f\d]{40}$/i.test(revision)
+        ? [revision, folder]
+        : [revision, folder, url],
+    ),
+  };
+}
 
 export function generationGroupKey(
   format: GridInput["format"],
@@ -18,6 +31,7 @@ export function generationGroupKey(
         images: images?.length ? images.map(({ id }) => ({ id })) : undefined,
       })),
       budgetUsd: format === "image" ? undefined : cell.budgetUsd,
+      skills: skillIdentity(cell.skills),
       imageSettings:
         format === "image"
           ? normalizeImageSettings(cell.imageSettings)

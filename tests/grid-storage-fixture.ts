@@ -69,6 +69,19 @@ export function arrangeHistoricalGrid(
   })();
 }
 
+export function restoreVersion20Skills(db: Database.Database, id: string) {
+  db.prepare(
+    `
+    UPDATE grids
+    SET data=json_remove(
+      json_set(data,'$.input.skills',json_extract(data,'$.input.parameters.skills.value')),
+      '$.input.parameters.skills')
+    WHERE id=?
+  `,
+  ).run(id);
+  db.pragma("user_version = 20");
+}
+
 export function storedGridCount(db: Database.Database) {
   return db.prepare("SELECT COUNT(*) AS count FROM grids").get();
 }

@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import {
   maxSkillRepositories,
   type SkillRepository,
@@ -10,30 +10,33 @@ import {
   ValidationField,
   ValidationScope,
 } from "./validation-feedback";
+import { DeleteInputButton } from "./deletable-input";
 import "./skills-section.css";
 
-export function SkillsSection({
-  sectionNumber,
+export function SkillsEditor({
   skills,
   imageOutput,
   showBranchSuggestion,
+  revisionVariables,
   onChange,
 }: {
-  sectionNumber: number;
   skills: SkillSettings | undefined;
   imageOutput: boolean;
   showBranchSuggestion: boolean;
-  onChange: (skills: SkillSettings | undefined) => void;
+  revisionVariables: string;
+  onChange: (skills: SkillSettings) => void;
 }) {
-  const section = useRef<HTMLElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const imageHintId = imageOutput ? `${id}-image-hint` : undefined;
   const focusRepository = useRef<number | undefined>(undefined);
   const repositoryCount = skills?.repositories.length ?? 0;
   useLayoutEffect(() => {
     const index = focusRepository.current;
     if (index === undefined) return;
     focusRepository.current = undefined;
-    const url = section.current?.querySelectorAll<HTMLInputElement>(
+    const url = editor.current?.querySelectorAll<HTMLInputElement>(
       '.skills-repository input[inputmode="url"]',
     )[index];
     (url ?? addButton.current)?.focus();
@@ -54,7 +57,7 @@ export function SkillsSection({
     if (!skills) return;
     focusRepository.current = index;
     const repositories = skills.repositories.filter((_, i) => i !== index);
-    onChange(repositories.length ? { ...skills, repositories } : undefined);
+    onChange({ ...skills, repositories });
   }
 
   function updateRepository(index: number, change: Partial<SkillRepository>) {
@@ -68,166 +71,175 @@ export function SkillsSection({
   }
 
   return (
-    <section ref={section} aria-labelledby="skills-heading">
-      <div className="section-heading">
-        <span className="number">{String(sectionNumber).padStart(2, "0")}</span>
-        <h2 id="skills-heading">Skills</h2>
-      </div>
-      <p className="hint">Add GitHub repositories that contain Agent Skills.</p>
-      <ValidationScope path={["skills"]}>
-        {skills && (
-          <>
-            <div className="skills-context">
-              <ValidationField path={["context"]}>
-                {(validation) => (
-                  <label>
-                    Skill context
-                    <select
-                      {...validation}
-                      aria-describedby={
-                        [
-                          validation["aria-describedby"],
-                          imageOutput && "skills-image-hint",
-                        ]
-                          .filter(Boolean)
-                          .join(" ") || undefined
-                      }
-                      value={skills.context}
-                      onChange={(event) =>
-                        onChange({
-                          ...skills,
-                          context: event.target
-                            .value as SkillSettings["context"],
-                        })
-                      }
-                    >
-                      <option value="include">Include every skill</option>
-                      <option value="on-demand" disabled={imageOutput}>
-                        Load on demand
-                      </option>
-                    </select>
-                  </label>
-                )}
-              </ValidationField>
-              {imageOutput && (
-                <p id="skills-image-hint" className="hint">
-                  Image outputs do not support loading skills on demand.
-                </p>
+    <div className="skills-editor" ref={editor}>
+      {skills && repositoryCount > 0 && (
+        <>
+          <div className="skills-context">
+            <ValidationField path={["context"]}>
+              {(validation) => (
+                <label>
+                  Skill context
+                  <select
+                    {...validation}
+                    aria-describedby={
+                      [validation["aria-describedby"], imageHintId]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
+                    value={skills.context}
+                    onChange={(event) =>
+                      onChange({
+                        ...skills,
+                        context: event.target.value as SkillSettings["context"],
+                      })
+                    }
+                  >
+                    <option value="include">Include every skill</option>
+                    <option value="on-demand" disabled={imageOutput}>
+                      Load on demand
+                    </option>
+                  </select>
+                </label>
               )}
-            </div>
-            <ValidationScope path={["repositories"]}>
+            </ValidationField>
+            {imageHintId && (
+              <p id={imageHintId} className="hint">
+                Image outputs do not support loading skills on demand.
+              </p>
+            )}
+          </div>
+          <ValidationScope path={["repositories"]}>
+            <ul className="skills-repositories" role="list">
               {skills.repositories.map((repository, index) => {
                 const savedBranch = showBranchSuggestion && repository.branch;
+                const revisionHintId = revisionVariables
+                  ? `${id}-revision-${index}-hint`
+                  : undefined;
                 return (
                   <ValidationScope key={index} path={[index]}>
-                    <fieldset className="skills-repository">
-                      <legend>Skill repository {index + 1}</legend>
-                      <div className="skills-repository-fields">
-                        <div>
-                          <ValidationField path={["url"]}>
-                            {(validation) => (
-                              <label>
-                                GitHub repository URL
-                                <input
-                                  inputMode="url"
-                                  spellCheck={false}
-                                  {...validation}
-                                  placeholder="https://github.com/owner/repository"
-                                  value={repository.url}
-                                  onChange={(event) =>
-                                    updateRepository(index, {
-                                      url: event.target.value,
-                                      branch: undefined,
-                                    })
-                                  }
-                                />
-                              </label>
-                            )}
-                          </ValidationField>
-                        </div>
-                        <div>
-                          <ValidationField path={["revision"]}>
-                            {(validation) => (
-                              <label>
-                                Revision
-                                <input
-                                  {...validation}
-                                  spellCheck={false}
-                                  placeholder="Default branch"
-                                  value={repository.revision}
-                                  onChange={(event) =>
-                                    updateRepository(index, {
-                                      revision: event.target.value,
-                                    })
-                                  }
-                                />
-                              </label>
-                            )}
-                          </ValidationField>
-                          {savedBranch &&
-                            savedBranch !== repository.revision && (
-                              <button
-                                type="button"
-                                className="text-button skills-branch"
-                                onClick={() =>
-                                  updateRepository(index, {
-                                    revision: savedBranch,
-                                  })
-                                }
+                    <li className="skills-repository">
+                      <div>
+                        <div className="skills-repository-fields">
+                          <div>
+                            <ValidationField path={["url"]}>
+                              {(validation) => (
+                                <label>
+                                  GitHub repository URL
+                                  <input
+                                    inputMode="url"
+                                    spellCheck={false}
+                                    {...validation}
+                                    placeholder="https://github.com/owner/repository"
+                                    value={repository.url}
+                                    onChange={(event) =>
+                                      updateRepository(index, {
+                                        url: event.target.value,
+                                        branch: undefined,
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
+                            </ValidationField>
+                          </div>
+                          <div>
+                            <ValidationField path={["revision"]}>
+                              {(validation) => (
+                                <label>
+                                  Revision
+                                  <input
+                                    {...validation}
+                                    aria-describedby={
+                                      [
+                                        validation["aria-describedby"],
+                                        revisionHintId,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" ") || undefined
+                                    }
+                                    spellCheck={false}
+                                    placeholder="Default branch"
+                                    value={repository.revision}
+                                    onChange={(event) =>
+                                      updateRepository(index, {
+                                        revision: event.target.value,
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
+                            </ValidationField>
+                            {revisionHintId && (
+                              <p
+                                id={revisionHintId}
+                                className="hint skills-revision-hint"
                               >
-                                Use saved branch {savedBranch}
-                              </button>
+                                Variables: {revisionVariables}
+                              </p>
                             )}
-                          <ValidationFeedback path={["branch"]} />
-                        </div>
-                        <div>
-                          <ValidationField path={["folder"]}>
-                            {(validation) => (
-                              <label>
-                                Subfolder
-                                <input
-                                  {...validation}
-                                  spellCheck={false}
-                                  placeholder="Repository root"
-                                  value={repository.folder}
-                                  onChange={(event) =>
+                            {savedBranch &&
+                              savedBranch !== repository.revision && (
+                                <button
+                                  type="button"
+                                  className="text-button skills-branch"
+                                  onClick={() =>
                                     updateRepository(index, {
-                                      folder: event.target.value,
+                                      revision: savedBranch,
                                     })
                                   }
-                                />
-                              </label>
-                            )}
-                          </ValidationField>
+                                >
+                                  Use saved branch {savedBranch}
+                                </button>
+                              )}
+                            <ValidationFeedback path={["branch"]} />
+                          </div>
+                          <div>
+                            <ValidationField path={["folder"]}>
+                              {(validation) => (
+                                <label>
+                                  Subfolder
+                                  <input
+                                    {...validation}
+                                    spellCheck={false}
+                                    placeholder="Repository root"
+                                    value={repository.folder}
+                                    onChange={(event) =>
+                                      updateRepository(index, {
+                                        folder: event.target.value,
+                                      })
+                                    }
+                                  />
+                                </label>
+                              )}
+                            </ValidationField>
+                          </div>
                         </div>
+                        <ValidationFeedback />
                       </div>
-                      <ValidationFeedback />
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => removeRepository(index)}
-                      >
-                        Remove skill repository
-                      </button>
-                    </fieldset>
+                      <DeleteInputButton
+                        label="Remove skill repository"
+                        onRemove={() => removeRepository(index)}
+                      />
+                    </li>
                   </ValidationScope>
                 );
               })}
-              <ValidationFeedback />
-            </ValidationScope>
-          </>
-        )}
-        <button
-          type="button"
-          ref={addButton}
-          disabled={repositoryCount >= maxSkillRepositories}
-          onClick={addRepository}
-        >
-          <Plus size={16} aria-hidden="true" />
-          Add skill repository
-        </button>
-        <ValidationFeedback />
-      </ValidationScope>
-    </section>
+            </ul>
+            <ValidationFeedback />
+          </ValidationScope>
+        </>
+      )}
+      <button
+        type="button"
+        className="skills-add"
+        ref={addButton}
+        disabled={repositoryCount >= maxSkillRepositories}
+        onClick={addRepository}
+      >
+        <Plus size={16} aria-hidden="true" />
+        Add skill repository
+      </button>
+      <ValidationFeedback />
+    </div>
   );
 }

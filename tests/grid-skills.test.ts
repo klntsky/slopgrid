@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { Provider } from "../server/provider.js";
-import type { Grid } from "../server/domain.js";
+import { gridSchema, type Grid } from "../server/domain.js";
 import type { SkillSettings } from "../shared/skills.js";
 import { appFixture } from "./app-fixture.js";
 import { currentDefinition } from "./current-grid-fixture.js";
+import { parameterValue } from "../server/parameters.js";
 import { until } from "./runtime-fixture.js";
 import { pixelPng } from "./reference-image-fixture.js";
 
 const first = "1".repeat(40);
 const second = "2".repeat(40);
 const oversized = "3".repeat(40);
+const repo = {
+  url: "git@github.com:example/skills.git",
+  revision: "",
+  folder: "skills",
+};
 const file = (sha: string) =>
   `---\nname: draw-cat\ndescription: How to draw a cat.\n---\n\nPrivate instructions for ${sha}.\n`;
 
@@ -59,11 +65,12 @@ function skillGitHub() {
   };
 }
 
-test("skill checkouts pin defaults, follow moved branches, and gate inference and artifact reuse", async (t) => {
+async function skillsFixture(t: TestContext) {
   const github = skillGitHub();
   const calls: {
     messages: { role: string; content: unknown }[];
     tools?: { function: { name: string } }[];
+    response_format?: { json_schema: { name: string } };
   }[] = [];
   const imagePrompts: string[] = [];
   const upstream = createServer(async (req, res) => {
@@ -91,7 +98,7 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
                       {
                         id: "fixture/text",
                         name: "Fixture text",
-                        supported_parameters: ["tools"],
+                        supported_parameters: ["tools", "structured_outputs"],
                         architecture: {
                           input_modalities: ["text"],
                           output_modalities: ["text"],
@@ -137,7 +144,14 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
             },
           ],
         }
-      : { content: "# A cat" };
+      : {
+          content:
+            call.response_format?.json_schema.name === "judgment"
+              ? JSON.stringify({
+                  results: [{ verdict: true, explanation: "Matches" }],
+                })
+              : "# A cat",
+        };
     const chunk = {
       id: `generation-${calls.length}`,
       object: "chat.completion.chunk",
@@ -181,18 +195,7 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
   });
   const owner = "1".repeat(48);
   store.saveSession({ id: owner, key: "fixture", created: Date.now() });
-  const repo = {
-    url: "git@github.com:example/skills.git",
-    revision: "",
-    folder: "skills",
-  };
-  function submit(
-    context: SkillSettings["context"],
-    revision: string,
-    source?: string,
-    format: Grid["input"]["format"] = "markdown",
-    invalidKey = false,
-  ) {
+  function create(input: Grid["input"], source?: string, invalidKey = false) {
     return fetch(`${origin}/api/grids`, {
       method: "POST",
       headers: {
@@ -202,23 +205,61 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
         ...(invalidKey && { authorization: "Bearer invalid" }),
       },
       body: JSON.stringify({
-        ...currentDefinition({
-          format,
-          skills: {
-            context,
-            repositories: [
-              { ...repo, revision },
-              {
-                ...repo,
-                revision: source && revision === first ? first : "stable",
-                folder: "alternate",
-              },
-            ],
-          },
-        }),
+        ...input,
         ...(source && { sourceGridId: source, reuseArtifacts: true }),
       }),
     });
+  }
+  async function settle(response: Response) {
+    assert.equal(response.status, 201, await response.clone().text());
+    const { id } = (await response.json()) as Grid;
+    const grid = await until(
+      () => generation.getGrid(id),
+      (g) => g.status !== "running",
+    );
+    assert.equal(
+      grid.status,
+      "complete",
+      grid.cells.map((cell) => cell.error ?? cell.judge?.error).join(", "),
+    );
+    return grid;
+  }
+  return { github, calls, imagePrompts, store, create, settle };
+}
+
+test("skill checkouts pin defaults, follow moved branches, and gate inference and artifact reuse", async (t) => {
+  const { github, calls, imagePrompts, store, create, settle } =
+    await skillsFixture(t);
+  function submit(
+    context: SkillSettings["context"],
+    revision: string,
+    source?: string,
+    format: Grid["input"]["format"] = "markdown",
+    invalidKey = false,
+  ) {
+    return create(
+      currentDefinition({
+        format,
+        parameters: {
+          skills: {
+            kind: "common",
+            value: {
+              context,
+              repositories: [
+                { ...repo, revision },
+                {
+                  ...repo,
+                  revision: source && revision === first ? first : "stable",
+                  folder: "alternate",
+                },
+              ],
+            },
+          },
+        },
+      }),
+      source,
+      invalidKey,
+    );
   }
   async function generate(
     context: SkillSettings["context"],
@@ -226,18 +267,11 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
     source?: string,
     format?: Grid["input"]["format"],
   ) {
-    const response = await submit(context, revision, source, format);
-    assert.equal(response.status, 201, await response.clone().text());
-    const { id } = (await response.json()) as Grid;
-    const grid = await until(
-      () => generation.getGrid(id),
-      (g) => g.status !== "running",
-    );
-    assert.equal(grid.status, "complete", grid.cells[0].error ?? "");
-    return grid;
+    return settle(await submit(context, revision, source, format));
   }
   const original = await generate("include", "");
-  const pinned = original.input.skills?.repositories[0];
+  const pinned = parameterValue(original.input, "skills", 0, 0)
+    ?.repositories[0];
   assert.equal(pinned?.revision, first);
   assert.equal(pinned?.branch, "main");
   assert.match(
@@ -250,11 +284,18 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
   assert.equal(calls.length, 1);
   github.advance();
   const locked = await generate("include", first, original.id);
-  assert.equal(locked.input.skills?.repositories[0].branch, "main");
-  assert.equal(locked.input.skills?.repositories[1].branch, "stable");
+  assert.deepEqual(
+    parameterValue(locked.input, "skills", 0, 0)?.repositories.map(
+      ({ branch }) => branch,
+    ),
+    ["main", "stable"],
+  );
   assert.equal(locked.cells[0].artifactId, original.cells[0].artifactId);
   const updated = await generate("include", "main", original.id);
-  assert.equal(updated.input.skills?.repositories[0].revision, second);
+  assert.equal(
+    parameterValue(updated.input, "skills", 0, 0)?.repositories[0].revision,
+    second,
+  );
   assert.notEqual(updated.cells[0].artifactId, original.cells[0].artifactId);
   const lazy = await generate("on-demand", second, updated.id);
   assert.notEqual(lazy.cells[0].artifactId, updated.cells[0].artifactId);
@@ -306,4 +347,136 @@ test("skill checkouts pin defaults, follow moved branches, and gate inference an
   assert.match(await rejected.text(), /2 MB/);
   assert.equal(calls.length, 6);
   assert.equal(store.all().length, 7);
+});
+
+test("revision variables count as case inputs and report unknown tokens and image values at the repository field", () => {
+  const definition = currentDefinition({
+    caseAxes: ["columns"],
+    columns: [{ variable: [{ text: "main" }] }],
+    parameters: {
+      skills: {
+        kind: "common",
+        value: {
+          context: "include",
+          repositories: [{ ...repo, revision: "release/$COLUMN1" }],
+        },
+      },
+    },
+  });
+  assert.equal(gridSchema.safeParse(definition).success, true);
+  const unknown = structuredClone(definition);
+  const source = unknown.parameters.skills;
+  assert.equal(source?.kind, "common");
+  source.value.repositories[0].revision = "$UNKNOWN";
+  const path = ["parameters", "skills", "value", "repositories", 0, "revision"];
+  const badToken = gridSchema.safeParse(unknown);
+  assert.equal(badToken.success, false);
+  assert.ok(
+    badToken.error.issues.some(
+      (issue) =>
+        JSON.stringify(issue.path) === JSON.stringify(path) &&
+        issue.message.includes("$UNKNOWN"),
+    ),
+  );
+  definition.columns[0].variable![0]!.images = [
+    { id: "revision-image", name: "revision.png", width: 1, height: 1 },
+  ];
+  const badImage = gridSchema.safeParse(definition);
+  assert.equal(badImage.success, false);
+  assert.ok(
+    badImage.error.issues.some(
+      (issue) =>
+        JSON.stringify(issue.path) === JSON.stringify(path) &&
+        issue.message.includes("text variables"),
+    ),
+  );
+  definition.columns[0].variable = [{ text: "x".repeat(255) }];
+  const longRevision = gridSchema.safeParse(definition);
+  assert.equal(longRevision.success, false);
+  assert.ok(
+    longRevision.error.issues.some(
+      (issue) =>
+        JSON.stringify(issue.path) === JSON.stringify(path) &&
+        issue.message.includes("255 characters"),
+    ),
+  );
+});
+
+test("whole skill setups and text-variable revisions isolate judged generation and reuse matching commits", async (t) => {
+  const { github, calls, store, create, settle } = await skillsFixture(t);
+  github.advance();
+  const input = currentDefinition({
+    judge: true,
+    caseAxes: ["rows", "columns"],
+    parameters: { skills: { kind: "rows" } },
+    rows: [
+      {
+        skills: {
+          context: "include",
+          repositories: [{ ...repo, revision: "$COLUMN1" }],
+        },
+      },
+      {
+        skills: {
+          context: "on-demand",
+          repositories: [{ ...repo, revision: "$COLUMN1" }],
+        },
+      },
+      { skills: { context: "include", repositories: [] } },
+    ],
+    columns: [
+      { variable: [{ text: "stable" }] },
+      { variable: [{ text: "main" }] },
+      { variable: [{ text: second }] },
+    ],
+  });
+  const original = await settle(await create(input));
+  const ids = original.cells.map((cell) => cell.artifactId);
+  assert.equal(new Set(ids).size, 5);
+  assert.equal(ids[1], ids[2]);
+  assert.equal(ids[4], ids[5]);
+  assert.deepEqual(ids.slice(6), [ids[6], ids[6], ids[6]]);
+  assert.equal(
+    original.input.rows[0].skills?.repositories[0].revision,
+    "$COLUMN1",
+  );
+  const taskRevisions = store
+    .workflow(original.id)
+    .flatMap((task) =>
+      task.kind === "generation" && task.input.skills
+        ? task.input.skills.repositories.map(({ revision }) => revision)
+        : [],
+    );
+  assert.deepEqual(taskRevisions.sort(), [first, first, second, second]);
+  const generatorCalls = () => calls.filter((call) => !call.response_format);
+  const includes = generatorCalls().filter(
+    (call) =>
+      !call.tools?.length &&
+      JSON.stringify(call.messages).includes("Private instructions"),
+  );
+  assert.equal(includes.length, 2);
+  for (const revision of [first, second])
+    assert.equal(
+      includes.filter(({ messages }) =>
+        JSON.stringify(messages).includes(revision),
+      ).length,
+      1,
+    );
+  const before = generatorCalls().length;
+  const fork = await settle(
+    await create(
+      {
+        ...original.input,
+        rows: [...original.input.rows].reverse(),
+        columns: [...original.input.columns].reverse(),
+      },
+      original.id,
+    ),
+  );
+  assert.deepEqual(
+    fork.cells.map((cell) => cell.artifactId),
+    [...ids].reverse(),
+  );
+  assert.equal(generatorCalls().length, before);
+  assert.deepEqual(github.downloads.sort(), [first, second]);
 });

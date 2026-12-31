@@ -67,7 +67,14 @@ function readDraft(): Draft {
         kind: "common",
         value: parameterDefault("judge_system"),
       };
-    return { ...saved, input: gridDraftSchema.parse(saved.input) };
+    const { skills, ...input } = saved.input;
+    if (
+      skills &&
+      input.parameters &&
+      !Object.hasOwn(input.parameters, "skills")
+    )
+      input.parameters.skills = { kind: "common", value: skills };
+    return { ...saved, input: gridDraftSchema.parse(input) };
   } catch {
     return initial();
   }
@@ -126,6 +133,7 @@ function selectDraftFormat(
   const dropped = new Set<ParameterId>();
   const applicable = new Set<CommonParameterId>([
     ...(Object.keys(defaults.parameters) as CommonParameterId[]),
+    ...(previous.parameters.skills ? ["skills" as const] : []),
     ...(previous.judge && format !== "html"
       ? ([
           "judge_model",

@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 export const maxSkillRepositories = 10;
+export const maxSkillRevisionLength = 255;
 
 const skillRepositorySchema = z.strictObject({
   url: z.string().max(512),
-  revision: z.string().max(255).default(""),
+  revision: z.string().max(maxSkillRevisionLength).default(""),
   folder: z.string().max(512).default("skills"),
   branch: z.string().max(255).optional(),
 });

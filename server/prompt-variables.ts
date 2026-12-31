@@ -1,4 +1,5 @@
 import type { GridInput } from "./domain.js";
+import { maxSkillRevisionLength } from "../shared/skills.js";
 import type { ReferenceImage } from "./image-settings.js";
 import { criteriaForCell } from "./judge-criteria.js";
 import {
@@ -96,6 +97,7 @@ export function mergeVariableImages(
 export type VariableInterpolationOptions = {
   allowUnresolvedVariables?: boolean;
   variableIndex?: VariableIndex;
+  textOnly?: boolean;
 };
 
 export function interpolateVariables(
@@ -119,11 +121,12 @@ export function interpolateVariables(
       if (options.allowUnresolvedVariables) return token;
       throw new Error(`Missing prompt variable ${token}.`);
     }
-    for (const image of field.images ?? [])
-      if (!seen.has(image.id)) {
-        seen.add(image.id);
-        images.push(image);
-      }
+    if (!options.textOnly)
+      for (const image of field.images ?? [])
+        if (!seen.has(image.id)) {
+          seen.add(image.id);
+          images.push(image);
+        }
     return field.text;
   });
   return { text: expanded, ...(images.length ? { images } : {}) };
@@ -206,7 +209,11 @@ export function promptVariableIssues(
   const fieldsUsed = new Set<AxisSide>();
   for (let row = 0; row < Math.max(1, input.rows.length); row++) {
     for (let column = 0; column < Math.max(1, input.columns.length); column++) {
-      const templates = generatorInputForCell(input, row, column).map(
+      const templates: {
+        text: string;
+        role: "system" | "user" | "assistant" | "unfilled" | "revision";
+        path: (string | number)[];
+      }[] = generatorInputForCell(input, row, column).map(
         ({ content, role }, messageIndex) => ({
           text: content,
           role,
@@ -236,7 +243,18 @@ export function promptVariableIssues(
             }),
           ),
         );
-      for (const { text, role, path } of templates)
+      const settings = parameterValue(input, "skills", row, column);
+      if (settings?.repositories.length) {
+        const path = parameterValuePath(input, "skills", row, column);
+        for (const [index, { revision }] of settings.repositories.entries())
+          templates.push({
+            text: revision,
+            role: "revision",
+            path: [...path, "repositories", index, "revision"],
+          });
+      }
+      for (const { text, role, path } of templates) {
+        let expandedLength = text.length;
         for (const [token, name] of text.matchAll(variableToken)) {
           const resolved = variableIndex.get(name);
           if (!resolved) {
@@ -258,7 +276,9 @@ export function promptVariableIssues(
           }
           if (role !== "user" && field.images?.length) {
             const message =
-              "Variable images can only be attached to user messages.";
+              role === "revision"
+                ? "Skill revisions can only use text variables."
+                : "Variable images can only be attached to user messages.";
             issues.push(
               { message, path },
               {
@@ -267,8 +287,15 @@ export function promptVariableIssues(
               },
             );
           }
+          expandedLength += field.text.length - token.length;
           fieldsUsed.add(side);
         }
+        if (role === "revision" && expandedLength > maxSkillRevisionLength)
+          issues.push({
+            message: `Expanded skill revisions must be ${maxSkillRevisionLength} characters or fewer.`,
+            path,
+          });
+      }
     }
   }
   for (const side of input.caseAxes) {

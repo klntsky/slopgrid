@@ -22,14 +22,3 @@ export async function loadSkillContext(
         byName: new Map(skills.map(({ name, content }) => [name, content])),
       };
 }
-
-export function skillIdentity(settings?: SkillSettings) {
-  if (!settings?.repositories.length) return;
-  return {
-    context: settings.context,
-    sources: settings.repositories.map(({ revision, folder }) => [
-      revision,
-      folder,
-    ]),
-  };
-}

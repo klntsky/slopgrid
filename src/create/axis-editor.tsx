@@ -131,7 +131,8 @@ export function AxisValues({
     parameter === "variable" ||
     parameter === "judge_criteria" ||
     parameter === "judge_system" ||
-    parameter === "input"
+    parameter === "input" ||
+    parameter === "skills"
   )
     return null;
   const values = input[side].map((entry) => entry[parameter]);
