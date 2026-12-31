@@ -305,9 +305,8 @@ export async function startDemo(request, run, build, github) {
     typeof github.clientId !== "string" || !github.clientId.trim() ||
     typeof github.clientSecret !== "string" || !github.clientSecret.trim()
   ) throw new Error("Demo requires staging GitHub client ID and secret");
-  const config = request.config?.demo;
   if (request.target !== "demo") throw new Error("Demo runtime requires demo target");
-  if (!config || typeof config.envFile !== "string" || !isAbsolute(config.envFile) || /[\r\n\0]/.test(config.envFile)) throw new Error("Demo needs an absolute private envFile");
+  const { demo: config } = request.config;
   if (request.reuseDemo === undefined && request.skipDataCloning !== true && !config.stagingSource)
     throw new Error("Demo staging source is required; configure OPS_STAGING_APPLICATION_ROOT and OPS_STAGING_CONFIG or use --skip-data-cloning for empty storage");
   if (!isAbsolute(run) || !isAbsolute(build.path)) throw new Error("Demo run and build paths must be absolute");
