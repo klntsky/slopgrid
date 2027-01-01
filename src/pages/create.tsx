@@ -487,22 +487,17 @@ export function Create() {
                 {skillsSource.kind === "rows" ? "row" : "column"} cases above.
               </p>
             ) : (
-              <>
-                <p className="hint">
-                  Add GitHub repositories that contain Agent Skills.
-                </p>
-                <ValidationScope path={["parameters", "skills", "value"]}>
-                  <SkillsEditor
-                    skills={skillsSource?.value}
-                    imageOutput={input.format === "image"}
-                    showBranchSuggestion={showBranchSuggestion}
-                    revisionVariables={promptVariables}
-                    onChange={(value) =>
-                      dispatch({ type: "common", parameter: "skills", value })
-                    }
-                  />
-                </ValidationScope>
-              </>
+              <ValidationScope path={["parameters", "skills", "value"]}>
+                <SkillsEditor
+                  skills={skillsSource?.value}
+                  imageOutput={input.format === "image"}
+                  showBranchSuggestion={showBranchSuggestion}
+                  revisionVariables={promptVariables}
+                  onChange={(value) =>
+                    dispatch({ type: "common", parameter: "skills", value })
+                  }
+                />
+              </ValidationScope>
             )}
           </section>
         )}

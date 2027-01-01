@@ -329,7 +329,7 @@ appends one empty question with expected answer YES to the selected rubric.
 
 ### 3.9. Skills
 
-1. Put the optional Skills section immediately above Judge. Show repositories in an unnumbered list with a cross button for each entry. Accept up to ten public GitHub repositories by web URL or raw Git URL in each setup.
+1. Put the optional Skills section immediately above Judge. Show repositories in an unnumbered list with a cross button for each entry. Accept up to ten public GitHub repositories by web URL or raw Git URL in each setup. The editable URL field offers presets for pstack, gstack, superpowers, and icare.how skills. Selecting a preset fills its URL, revision, and subfolder; all three remain editable.
 2. Share one complete skills setup across the grid or assign one complete setup to each row or column case. A setup includes both the repository list and Skill context. A case may use no repositories.
 3. Each repository has a revision and a subfolder. A blank revision uses the default branch. The subfolder starts at `skills`; clearing it selects the repository root. Revisions accept text variables from either axis.
 4. Resolve each cell's effective revisions to commit hashes before saving the grid. Edit and Fork keep literal revisions pinned and offer the original branch when known. Keep variable revision templates editable, and resolve them again when creating a new grid. Compare pinned commits, selected folders, and Skill context when deciding whether to reuse an output.

@@ -11,6 +11,7 @@ import {
   ValidationScope,
 } from "./validation-feedback";
 import { DeleteInputButton } from "./deletable-input";
+import { SkillRepositoryUrl } from "./skill-repository-url";
 import "./skills-section.css";
 
 export function SkillsEditor({
@@ -123,22 +124,13 @@ export function SkillsEditor({
                           <div>
                             <ValidationField path={["url"]}>
                               {(validation) => (
-                                <label>
-                                  GitHub repository URL
-                                  <input
-                                    inputMode="url"
-                                    spellCheck={false}
-                                    {...validation}
-                                    placeholder="https://github.com/owner/repository"
-                                    value={repository.url}
-                                    onChange={(event) =>
-                                      updateRepository(index, {
-                                        url: event.target.value,
-                                        branch: undefined,
-                                      })
-                                    }
-                                  />
-                                </label>
+                                <SkillRepositoryUrl
+                                  url={repository.url}
+                                  validation={validation}
+                                  onChange={(change) =>
+                                    updateRepository(index, change)
+                                  }
+                                />
                               )}
                             </ValidationField>
                           </div>

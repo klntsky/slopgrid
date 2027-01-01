@@ -36,6 +36,62 @@
   margin-bottom: 0;
 }
 
+.skills-url-picker {
+  position: relative;
+  margin-top: 9px;
+}
+
+.skills-repository .skills-url-picker input[role="combobox"] {
+  padding-inline-end: 36px;
+}
+
+.skills-url-picker .skills-url-toggle {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+}
+
+.skills-url-toggle:hover {
+  color: var(--text);
+}
+
+.tippy-box[data-theme="skill-repository-picker"] {
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px #0002;
+}
+
+.tippy-box[data-theme="skill-repository-picker"] > .tippy-content {
+  padding: 4px;
+}
+
+.skills-url-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.skills-url-options [role="option"] {
+  padding: 7px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.skills-url-options [role="option"]:hover,
+.skills-url-options [aria-selected="true"] {
+  background: var(--grid-header);
+}
+
 .skills-repository-fields .skills-revision-hint {
   margin: 4px 0 0;
   overflow-wrap: anywhere;
