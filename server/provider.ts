@@ -9,7 +9,12 @@ import {
 import { imageEndpointSchema, type ImageEndpoint } from "./image-settings.js";
 import { instruction } from "./output-format.js";
 import { z } from "zod";
-import { generationBudget, PreparationError } from "./generation-budget.js";
+import {
+  generationBudget,
+  generationBudgetForInput,
+  PreparationError,
+} from "./generation-budget.js";
+import type { SkillContext } from "./skill-context.js";
 import { generateInference, type InferenceContext } from "./inference.js";
 import { parsePricing, type ModelPricing } from "./model-pricing.js";
 import type { CallObserver } from "./billing.js";
@@ -266,14 +271,16 @@ export class Provider {
     references?: ReferenceInputs,
     beforeRequest?: () => Promise<void>,
     _taskId?: string,
+    skills?: SkillContext,
   ): Promise<{
     signature: string;
     maxOutputTokens?: number;
     files: Record<string, string | Uint8Array>;
     mediaType?: string;
     usage?: Cell["usage"];
+    skillsRead?: string[];
   }> {
-    const prepared = await this.prepare(format, cell, references);
+    const prepared = await this.prepare(format, cell, references, skills);
     const result = await this.request(key, prepared, onChunk, {
       signal,
       observe,
@@ -298,8 +305,10 @@ export class Provider {
     format: SingleOutputFormat,
     cell: GenerationParameters,
     references?: ReferenceInputs,
+    skills?: SkillContext,
   ) {
-    if (format === "image") return prepareImageInference(cell, references);
+    if (format === "image")
+      return prepareImageInference(cell, references, skills);
     const pricedModel = (await this.models()).find(
       (model) => model.id === cell.model,
     );
@@ -308,7 +317,7 @@ export class Provider {
     const budget = generationBudget(
       pricedModel,
       cell.prompt,
-      instruction(format),
+      instruction(format) + (skills?.instructions ?? ""),
       cell.budgetUsd,
     );
     return prepareTextInference(
@@ -318,6 +327,12 @@ export class Provider {
       format === "html" && pricedModel.structuredOutputs === true,
       undefined,
       references,
+      skills && {
+        context: skills,
+        allowance: cell.budgetUsd,
+        budgetFor: (inputTokens, dollars) =>
+          generationBudgetForInput(pricedModel, inputTokens, dollars),
+      },
     );
   }
 }

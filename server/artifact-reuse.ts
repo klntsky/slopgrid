@@ -9,6 +9,8 @@ import { inferenceSignature, templateSignature } from "./prepared-inference.js";
 import { templateFits, templateSequence } from "./chat-template.js";
 import { referenceIds } from "./image-settings.js";
 import type { ReferenceInputs } from "./image-references.js";
+import { skillIdentity } from "../shared/generation-key.js";
+import { loadSkillContext, type SkillContext } from "./skill-context.js";
 
 export async function reuseArtifacts(
   store: Store,
@@ -29,6 +31,7 @@ export async function reuseArtifacts(
   let readReferences:
     ((ids: readonly string[]) => Promise<ReferenceInputs>) | undefined;
   const available = new Map<string, Promise<boolean>>();
+  const skills = new Map<string, Promise<SkillContext | undefined>>();
   for (const task of tasks) {
     if (task.kind !== "generation") continue;
     const { format } = task.input;
@@ -66,7 +69,22 @@ export async function reuseArtifacts(
           }
         };
       } else {
-        const prepared = await provider.prepare(format, parameters, references);
+        const identity = skillIdentity(parameters.skills);
+        let context: Promise<SkillContext | undefined> | undefined;
+        if (identity) {
+          const key = JSON.stringify(identity);
+          context = skills.get(key);
+          if (!context) {
+            context = loadSkillContext(store.skills, parameters.skills);
+            skills.set(key, context);
+          }
+        }
+        const prepared = await provider.prepare(
+          format,
+          parameters,
+          references,
+          context && (await context),
+        );
         matching = candidates.get(inferenceSignature(prepared));
         fits = (candidate) => {
           if (

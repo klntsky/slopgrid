@@ -24,6 +24,7 @@ import {
 import { VariableInput, VariableTextInput } from "./variable-input";
 import { CompleteInputEditor } from "./complete-input-editor";
 import { ScalarControl } from "./scalar-control";
+import { SkillsEditor } from "./skills-section";
 import { tooltipRef } from "../components/use-tooltip";
 import { ReorderHandle } from "./reorder-handle";
 import {
@@ -102,7 +103,7 @@ function CaseValue({
 }: {
   input: GridDraftInput;
   entry: CaseRecord;
-  parameter: Exclude<CommonParameterId, "input" | "judge_system">;
+  parameter: Exclude<CommonParameterId, "input" | "judge_system" | "skills">;
   models: Model[];
   judgeModels: Model[];
   modelFilters?: ModelFilters;
@@ -152,6 +153,8 @@ export function GridLayoutTable({
   side,
   models,
   judgeModels,
+  showBranchSuggestion,
+  revisionVariables,
   onAction,
   onBusy,
   compatibility,
@@ -161,6 +164,8 @@ export function GridLayoutTable({
   side: AxisSide;
   models: Model[];
   judgeModels: Model[];
+  showBranchSuggestion: boolean;
+  revisionVariables: string;
   onAction: (action: InputAction) => void;
   onBusy: (busy: boolean) => void;
   compatibility: (
@@ -402,6 +407,24 @@ export function GridLayoutTable({
               </div>
             )}
           </ValidationField>
+        </div>
+      );
+    }
+    if (parameter === "skills") {
+      return (
+        <div
+          role="group"
+          aria-label={`${axisName} case ${caseIndex + 1} skills`}
+        >
+          <SkillsEditor
+            skills={entry.skills}
+            imageOutput={input.format === "image"}
+            showBranchSuggestion={showBranchSuggestion}
+            revisionVariables={revisionVariables}
+            onChange={(value) =>
+              onAction(caseValueAction(side, caseIndex, parameter, value))
+            }
+          />
         </div>
       );
     }

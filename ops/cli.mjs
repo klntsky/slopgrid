@@ -292,7 +292,7 @@ function printDemo(lease, run) {
     console.log("Staging data cloning explicitly skipped (--skip-data-cloning). Using fresh empty storage.");
   else if (lease.seed?.kind === "skipped")
     console.log(`Staging data skipped. Using fresh data. Reason ${lease.seed.reason}.`);
-  if (lease.expiresAt) console.log(`24-hour runtime deadline: ${lease.expiresAt}`);
+  if (lease.expiresAt) console.log(`Runtime deadline: ${lease.expiresAt}`);
   if (lease.stoppedAt) console.log(`Stopped: ${lease.stoppedAt}`);
   console.log(`Data and encryption key retained until manually removed: ${lease.runtimeDir ?? run}`);
   console.log(`Service: ${lease.unit ?? "not recorded"}. Log: ${join(run, "demo.log")}`);
@@ -338,7 +338,7 @@ async function localDemo(options) {
           "check the snapshot with the candidate's existing storage initialization and recovery; fail if incompatible",
           "retain accepted cloned data and its encryption key in independent private demo storage",
         ]),
-        "start foreground Tailscale HTTPS in a per-run transient current-user service with an isolated session cookie name",
+        "start Tailscale HTTPS for the app and verify an isolated website HTTPS listener before reporting ready",
         "stop the full service control group after 10 days",
         "retain all demo data and its encryption key until manually removed",
       ],

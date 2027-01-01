@@ -6,6 +6,7 @@ import {
   Download,
   CodeXml,
   Brain,
+  BookOpen,
 } from "lucide-react";
 import { ExpandButton } from "../components/expand-button";
 import { CopyButton } from "../components/copy-button";
@@ -20,7 +21,11 @@ import { MarkdownPreview } from "./markdown-preview";
 import { isMarkdownFormat } from "../../server/domain";
 import { SvgPreview } from "../svg-preview-image";
 import { ContainedImage } from "../contained-image";
-import { useTooltip, tooltipRef } from "../components/use-tooltip";
+import {
+  useListTooltip,
+  useTooltip,
+  tooltipRef,
+} from "../components/use-tooltip";
 import { copyOutput } from "./copy-output";
 import { useOffline } from "../pwa";
 import {
@@ -56,6 +61,7 @@ export function OutputCell({
   const offline = useOffline();
   const rawHint = useTooltip<HTMLButtonElement>("View raw");
   const downloadHint = useTooltip<HTMLAnchorElement>("Download output");
+  const skillsHint = useListTooltip<HTMLButtonElement>(cell.skillsRead);
   const inputHint = useTooltip<HTMLSpanElement>("Input tokens");
   const outputHint = useTooltip<HTMLSpanElement>("Output tokens");
   const outputURL =
@@ -220,6 +226,15 @@ export function OutputCell({
                   >
                     <ArrowUpRight aria-hidden="true" />
                   </a>
+                  {!!cell.skillsRead?.length && (
+                    <button
+                      ref={skillsHint}
+                      type="button"
+                      aria-label="Skills read"
+                    >
+                      <BookOpen aria-hidden="true" />
+                    </button>
+                  )}
                   {format !== "html" && (
                     <CopyButton
                       label="Copy output"

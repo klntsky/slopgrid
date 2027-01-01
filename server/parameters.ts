@@ -50,6 +50,7 @@ export const parameterNames: Record<ParameterId, string> = {
   judge_effort: "Judge thinking effort",
   judge_criteria: "Judge criteria",
   judge_system: "Judge system prompt",
+  skills: "Skills",
   variable: "Prompt variables",
 };
 
@@ -95,6 +96,11 @@ export function parameterLayoutIssues(
         message: "Only case axes can own multiple parameters.",
         path: [side],
       });
+    if (owned.includes("skills"))
+      issues.push({
+        message: "Per-case skills require a case axis.",
+        path: [side],
+      });
     if (
       owned.includes("judge_criteria") ||
       owned.includes("judge_system") ||
@@ -132,6 +138,7 @@ const defaultValues: ParameterValues = {
   judge_effort: "default",
   judge_criteria: [{ text: "", correctAnswer: true }],
   judge_system: defaultJudgeSystemPrompt,
+  skills: { context: "include", repositories: [] },
   variable: [{ text: "" }],
 };
 

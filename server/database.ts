@@ -3,7 +3,7 @@ import { migrateProductionGrid } from "./production-input-migration.js";
 import { selectedReferences } from "./image-settings.js";
 import { defaultJudgeSystemPrompt } from "./parameters.js";
 
-export const schemaVersion = 20;
+export const schemaVersion = 21;
 
 export function initializeDatabase(db: Database.Database) {
   const version = db.pragma("user_version", { simple: true });
@@ -13,7 +13,8 @@ export function initializeDatabase(db: Database.Database) {
     version !== 14 &&
     version !== 17 &&
     version !== 18 &&
-    version !== 19
+    version !== 19 &&
+    version !== 20
   )
     throw new Error("Unsupported database version");
   db.transaction(() => {
@@ -31,7 +32,7 @@ export function initializeDatabase(db: Database.Database) {
       `);
       migrateProductionInputs(db);
     }
-    if (version !== 18 && version !== 19)
+    if (version < 18)
       db.exec(`
         CREATE TABLE grid_favorites (
           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -40,7 +41,7 @@ export function initializeDatabase(db: Database.Database) {
         ) STRICT;
         CREATE INDEX grid_favorites_grid ON grid_favorites(grid_id);
       `);
-    if (version !== 19)
+    if (version < 19)
       db.exec(`
         CREATE TABLE anonymous_grid_favorites (
           anonymous_id TEXT NOT NULL,
@@ -64,6 +65,15 @@ export function initializeDatabase(db: Database.Database) {
       WHERE kind='judge' AND json_type(data,'$.input.systemPrompt') IS NULL
     `,
     ).run(defaultJudgeSystemPrompt);
+    if (version === 20)
+      db.exec(`
+        UPDATE grids
+        SET data=json_remove(
+          json_set(data,'$.input.parameters.skills',
+            json_object('kind','common','value',json_extract(data,'$.input.skills'))),
+          '$.input.skills')
+        WHERE json_type(data,'$.input.skills')='object'
+      `);
     db.pragma(`user_version = ${schemaVersion}`);
   }).immediate();
 }

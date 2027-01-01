@@ -26,6 +26,28 @@ export async function inferenceCapacity(
   };
 }
 
+export async function checkInferenceCapacity(
+  provider: Provider,
+  res: Response,
+  session: Session,
+  supplied: string | undefined,
+  format: GridInput["format"],
+) {
+  try {
+    return await inferenceCapacity(
+      provider,
+      supplied ?? session.key!,
+      supplied !== undefined,
+      format,
+    );
+  } catch {
+    res
+      .status(502)
+      .json({ error: "Could not check your OpenRouter balance. Try again." });
+    return undefined;
+  }
+}
+
 export function createInferenceGuard(store: Store, provider: Provider) {
   async function allowInference(
     req: Request,
@@ -34,22 +56,17 @@ export function createInferenceGuard(store: Store, provider: Provider) {
     parallelWorkers: number | undefined,
     format: GridInput["format"],
     cells: readonly Cell[] = [],
+    capacity?: { balanceUsd: number | null; parallelWorkers: number },
   ) {
     const supplied = manualKey(req);
-    let capacity: Awaited<ReturnType<typeof inferenceCapacity>>;
-    try {
-      capacity = await inferenceCapacity(
-        provider,
-        supplied ?? s.key!,
-        supplied !== undefined,
-        format,
-      );
-    } catch {
-      res
-        .status(502)
-        .json({ error: "Could not check your OpenRouter balance. Try again." });
-      return false;
-    }
+    capacity ??= await checkInferenceCapacity(
+      provider,
+      res,
+      s,
+      supplied,
+      format,
+    );
+    if (!capacity) return false;
     const { balanceUsd } = capacity;
     if (
       balanceUsd !== null &&

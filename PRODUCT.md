@@ -332,6 +332,18 @@ appends one empty question with expected answer YES to the selected rubric.
    - Preserve rubric association when adding or removing cases and swapping axes. New cases follow the case-copy rules in section 3.1, retaining their source case's questions and YES/NO answers; when no source case exists, use the normal empty YES criterion. Replacing a dimension uses the same confirmed value-dropping rules as other case parameters.
    - Resolve the selected rubric against each row-column combination, including variable text and images from either axis. Match result counts, expected answers, and displayed questions to that cell. Changing only its rubric leaves generator artifact reuse available.
 
+### 3.9. Skills
+
+1. Put the optional Skills section immediately above Judge. Show repositories in an unnumbered list with a cross button for each entry. Accept up to ten public GitHub repositories by web URL or raw Git URL in each setup. The editable URL field offers presets for pstack, gstack, superpowers, and icare.how skills. Selecting a preset fills its URL, revision, and subfolder; all three remain editable.
+2. Share one complete skills setup across the grid or assign one complete setup to each row or column case. A setup includes both the repository list and Skill context. A case may use no repositories.
+3. Each repository has a revision and a subfolder. A blank revision uses the default branch. The subfolder starts at `skills`; clearing it selects the repository root. Revisions accept text variables from either axis.
+4. Resolve each cell's effective revisions to commit hashes before saving the grid. Edit and Fork keep literal revisions pinned and offer the original branch when known. Keep variable revision templates editable, and resolve them again when creating a new grid. Compare pinned commits, selected folders, and Skill context when deciding whether to reuse an output.
+5. Reject grid creation if any selected checkout exceeds 2 MB. Load valid Agent Skills from the selected subfolder and skip invalid skill folders. Reading a checkout does not execute repository code.
+6. Offer these Skill context modes for generation:
+   - "Include every skill" adds each skill's full instructions to the initial context.
+   - "Load on demand" adds only skill names and descriptions. During text inference the model can read a skill by name. Image generation supports only "Include every skill".
+7. When a completed output used on-demand skills, show an icon next to Open output in its cell footer. Hover on desktop or tap on mobile to see the unique names of the skills the model read. Reopening or reusing the output preserves the list.
+
 ## 4. Grid layout and metadata
 
 ### 4.1. Table geometry and gestures

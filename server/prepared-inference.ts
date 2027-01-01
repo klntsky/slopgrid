@@ -1,16 +1,18 @@
 import { normalizeImageSettings } from "./image-settings.js";
 import type { ReferenceInputs } from "./image-references.js";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import type { GenerationParameters, GridInput } from "./domain.js";
 import type { TextBudget } from "./generation-budget.js";
 import { instruction, websiteSchema } from "./output-format.js";
 import { canonical } from "../shared/canonical.js";
 import { chatMessages } from "./chat-messages.js";
+import { skillIdentity } from "../shared/generation-key.js";
+import type { SkillContext } from "./skill-context.js";
 
 const dependencies = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  await readFile(new URL("../package.json", import.meta.url), "utf8"),
 ).dependencies;
 // Bump the local revision when adapter semantics change without an SDK update.
 const adapterVersion = `1/ai:${dependencies.ai}/openrouter:${dependencies["@openrouter/ai-sdk-provider"]}`;
@@ -20,11 +22,13 @@ function common(cell: GenerationParameters) {
     adapterVersion,
     model: cell.model,
     prompt: cell.prompt,
+    skills: skillIdentity(cell.skills),
   };
 }
 export function prepareImageInference(
   cell: GenerationParameters,
   references?: ReferenceInputs,
+  skills?: SkillContext,
 ) {
   const { input_references: _ids, ...imageSettings } = normalizeImageSettings(
     cell.imageSettings,
@@ -35,12 +39,18 @@ export function prepareImageInference(
   return {
     ...common(cell),
     format: "image" as const,
+    skillInstructions: skills?.instructions,
     image: {
       ...imageSettings,
       input_references: images?.length ? images : undefined,
     },
   };
 }
+export type SkillTurn = {
+  context: SkillContext;
+  allowance: number;
+  budgetFor: (inputTokens: number, dollars: number) => TextBudget;
+};
 export function prepareTextInference(
   format: Exclude<GridInput["format"], "image">,
   cell: GenerationParameters,
@@ -48,6 +58,7 @@ export function prepareTextInference(
   structured: boolean,
   cache?: { sessionId: string; previousPrefixLength: number },
   references?: ReferenceInputs,
+  skillTurn?: SkillTurn,
 ) {
   const messages = cell.messages
     ? chatMessages(cell.messages, references)
@@ -117,6 +128,7 @@ export function prepareTextInference(
     ...common(cell),
     format: format === "chat-template" ? ("markdown" as const) : format,
     pricing: budget.pricing,
+    skillTurn,
     text: {
       messages,
       system: format === "chat-template" ? "" : instruction(format),
@@ -148,7 +160,7 @@ export type PreparedInference =
   | ReturnType<typeof prepareImageInference>;
 export function inferenceSignature(prepared: PreparedInference): string {
   if (prepared.format !== "image") {
-    const { pricing: _estimation, ...request } = prepared;
+    const { pricing: _estimation, skillTurn: _skills, ...request } = prepared;
     const { maxOutputTokens: _limit, ...text } = request.text;
     const history = text.messages;
     // A single plain user message is the same request as the former prompt input.
@@ -197,8 +209,9 @@ export function inferenceSignature(prepared: PreparedInference): string {
       sha256,
     }),
   );
+  const { skillInstructions: _skills, ...request } = prepared;
   return digest({
-    ...prepared,
+    ...request,
     image: { ...prepared.image, input_references: references },
   });
 }

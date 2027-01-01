@@ -86,6 +86,12 @@ criteria. Input expansion resolves the selected configuration and referenced
 attachments once. Execution consumes accepted concrete inputs without
 reinterpreting editor ownership or performing another setup-validation pass.
 
+Grid admission resolves skill repositories to immutable commits before planning.
+The shared checkout cache enforces the GitHub host and size limits, and treats
+repository contents as data. Generation can read only the skills selected for
+its grid. The inference tool reads named skill text without access to the
+filesystem or a shell.
+
 Workflow planning assigns durable generation and judgment tasks and their
 dependencies. Cells project task results for presentation. Shared or reused
 generation refers to immutable content; judgment remains an independent task

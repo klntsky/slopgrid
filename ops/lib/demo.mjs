@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -16,14 +16,19 @@ import {
   writeFileSync,
 } from "node:fs";
 import { get } from "node:https";
-import { createServer } from "node:net";
+import { createServer, isIP } from "node:net";
+import { lstat, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseEnv } from "node:util";
+import { parseEnv, promisify } from "node:util";
+import { createDemoOutputRouter } from "./demo-output-router.mjs";
 
 const durationSeconds = 10 * 24 * 60 * 60;
 const startupMilliseconds = 60000;
 const modulePath = fileURLToPath(import.meta.url);
+const outputRouterPath = fileURLToPath(new URL("./demo-output-router.mjs", import.meta.url));
+const outputSuffix = "-output.demo.invalid";
+const execute = promisify(execFile);
 const delay = (milliseconds) => new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
 const leasePath = (run) => join(run, "demo.json");
 const readJSON = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -103,7 +108,7 @@ export function readDemoStatus(run) {
 
 function validPort(value, name) {
   const port = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
-  if (!Number.isInteger(port) || port < (name === "backend" ? 0 : 1) || port > 65535) throw new Error(`Invalid demo ${name} port`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid demo ${name} port`);
   return port;
 }
 
@@ -114,25 +119,53 @@ function listenerOccupied(config, port) {
   return Object.values(config.Foreground ?? {}).some((session) => listenerOccupied(session, port));
 }
 
-async function assertBackendAvailable(port) {
-  await new Promise((resolveProbe, reject) => {
-    const server = createServer();
-    server.once("error", (error) => reject(new Error(`Demo backend port ${port} is occupied or unavailable: ${error.message}`)));
-    server.listen(port, "127.0.0.1", () => server.close(resolveProbe));
-  });
+async function reserveAppPort(directory, port) {
+  const path = join(directory, String(port));
+  try {
+    await mkdir(path, { mode: 0o700 });
+    return true;
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    const marker = await lstat(path);
+    return marker.isDirectory() && marker.uid === process.getuid() && (marker.mode & 0o077) === 0;
+  }
 }
 
-function readDemoEnvironment(request, origin) {
-  const path = request.config.demo.envFile;
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0) throw new Error("Demo env file must be a private regular file owned by the current user");
-  const original = parseEnv(readFileSync(path, "utf8"));
-  if (!/^-[a-z0-9.:-]+$/.test(original.OUTPUT_DOMAIN ?? "") || !original.OUTPUT_DOMAIN.includes(".")) throw new Error("Demo needs a dedicated hyphen-prefixed OUTPUT_DOMAIN");
-  if (original.APP_ORIGIN && original.APP_ORIGIN !== origin) throw new Error(`Demo APP_ORIGIN must match actual Tailscale origin ${origin}`);
-  return {
-    OUTPUT_DOMAIN: original.OUTPUT_DOMAIN,
-    PORT: String(validPort(original.PORT ?? "0", "backend")),
-  };
+async function selectHTTPSPort(preferred, serve, addresses, directory) {
+  if (preferred !== null) {
+    const port = validPort(preferred, "HTTPS");
+    if (listenerOccupied(serve, port)) throw new Error(`Tailscale Serve HTTPS port ${port} is occupied`);
+    if (!await reserveAppPort(directory, port))
+      throw new Error(`HTTPS port ${port} is reserved for generated websites`);
+    return port;
+  }
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const { promise, resolve: ready, reject } = Promise.withResolvers();
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, addresses[0], () => {
+      const { port } = server.address();
+      server.close((error) => error ? reject(error) : ready(port));
+    });
+    const port = await promise;
+    if (!listenerOccupied(serve, port) && await reserveAppPort(directory, port)) return port;
+  }
+  throw new Error("Could not assign a free Tailscale HTTPS port");
+}
+
+async function tailnetCertificate(hostname, runtimeDir) {
+  const directory = await mkdtemp(join(runtimeDir, ".tailscale-tls-"));
+  const certFile = join(directory, "cert.pem");
+  const keyFile = join(directory, "key.pem");
+  try {
+    await execute("tailscale", ["cert", "--min-validity=264h", `--cert-file=${certFile}`, `--key-file=${keyFile}`, hostname], {
+      timeout: 30000, maxBuffer: 16384,
+    });
+    const [cert, key] = await Promise.all([readFile(certFile), readFile(keyFile)]);
+    return { cert, key };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 function removeSocketDirectory(lease) {
@@ -272,12 +305,10 @@ export async function startDemo(request, run, build, github) {
     typeof github.clientId !== "string" || !github.clientId.trim() ||
     typeof github.clientSecret !== "string" || !github.clientSecret.trim()
   ) throw new Error("Demo requires staging GitHub client ID and secret");
-  const config = request.config?.demo;
   if (request.target !== "demo") throw new Error("Demo runtime requires demo target");
-  if (!config || typeof config.envFile !== "string" || !isAbsolute(config.envFile) || /[\r\n\0]/.test(config.envFile)) throw new Error("Demo needs an absolute private envFile");
+  const { demo: config } = request.config;
   if (request.reuseDemo === undefined && request.skipDataCloning !== true && !config.stagingSource)
     throw new Error("Demo staging source is required; configure OPS_STAGING_APPLICATION_ROOT and OPS_STAGING_CONFIG or use --skip-data-cloning for empty storage");
-  const httpsPort = validPort(config.httpsPort, "HTTPS");
   if (!isAbsolute(run) || !isAbsolute(build.path)) throw new Error("Demo run and build paths must be absolute");
   if (existsSync(leasePath(run))) throw new Error("Demo run already has a lease; use a fresh run");
   const source = readReuseSource(request, run);
@@ -288,11 +319,26 @@ export async function startDemo(request, run, build, github) {
   const tailscale = JSON.parse(invoke("tailscale", ["status", "--json"]));
   const dnsName = tailscale.Self?.DNSName?.replace(/\.$/, "");
   if (typeof dnsName !== "string" || !/^[a-zA-Z0-9.-]+$/.test(dnsName) || dnsName.startsWith("-") || dnsName.includes("..")) throw new Error("Tailscale has no valid Self.DNSName for demo HTTPS");
+  const addresses = invoke("tailscale", ["ip"]).split(/\s+/).filter(Boolean);
+  if (!addresses.length || addresses.some((address) => !isIP(address)))
+    throw new Error("Tailscale has no valid IP address for demo HTTPS");
+  const serve = JSON.parse(invoke("tailscale", ["serve", "status", "--json"]));
+  const directory = config.portDirectory;
+  await mkdir(directory, { mode: 0o700, recursive: true });
+  const directoryStat = await lstat(directory);
+  if (!directoryStat.isDirectory() || directoryStat.uid !== process.getuid() || (directoryStat.mode & 0o077) !== 0)
+    throw new Error("Demo HTTPS port reservations must use a private directory");
+  for (const entry of readdirSync(config.stateRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const leaseFile = leasePath(join(config.stateRoot, entry.name));
+    if (!existsSync(leaseFile)) continue;
+    const { httpsPort } = readJSON(leaseFile);
+    if (Number.isInteger(httpsPort) && httpsPort > 0 && httpsPort <= 65535)
+      await reserveAppPort(directory, httpsPort);
+  }
+  const previousPort = source ? (new URL(source.lease.origin).port || 443) : null;
+  const httpsPort = await selectHTTPSPort(config.httpsPort ?? previousPort, serve, addresses, directory);
   const origin = `https://${dnsName}${httpsPort === 443 ? "" : `:${httpsPort}`}`;
-  if (listenerOccupied(JSON.parse(invoke("tailscale", ["serve", "status", "--json"])), httpsPort)) throw new Error(`Tailscale Serve HTTPS port ${httpsPort} is occupied`);
-  const supplied = readDemoEnvironment(request, origin);
-  const port = Number(supplied.PORT);
-  if (port !== 0) await assertBackendAvailable(port);
   mkdirSync(run, { recursive: true, mode: 0o700 });
   chmodSync(run, 0o700);
   const runtimeDir = join(run, "demo");
@@ -300,7 +346,7 @@ export async function startDemo(request, run, build, github) {
   chmodSync(socketDir, 0o700);
   const startedAt = new Date().toISOString();
   let lease = {
-    status: "starting", unit, origin, httpsPort, port, startedAt,
+    status: "starting", unit, origin, httpsPort, port: 0, startedAt,
     expiresAt: new Date(Date.parse(startedAt) + durationSeconds * 1000).toISOString(),
     runtimeDir, socketDir, revision: request.revision,
     ...(source ? { reusedFrom: request.reuseDemo } : {}),
@@ -333,16 +379,18 @@ export async function startDemo(request, run, build, github) {
     cpSync(join(build.path, "dist"), join(runtimeDir, "frontend"), { recursive: true, errorOnExist: true, force: false });
     const env = {
       GITHUB_CLIENT_ID: github.clientId.trim(), GITHUB_CLIENT_SECRET: github.clientSecret.trim(),
-      ...supplied, NODE_ENV: "production", BIND_ADDRESS: "127.0.0.1", APP_ORIGIN: origin,
+      NODE_ENV: "production", PORT: "0", BIND_ADDRESS: "127.0.0.1", APP_ORIGIN: origin,
+      DEMO_TAILNET_OUTPUTS: "1", OUTPUT_DOMAIN: outputSuffix,
       DATABASE_PATH: join(runtimeDir, "slopgrid.sqlite"), OUTPUTS_PATH: join(runtimeDir, "outputs"),
       GENERATION_SOCKET: join(socketDir, "generation.sock"), FRONTEND_PATH: join(runtimeDir, "frontend"),
       KEY_ENCRYPTION_SECRET: key, TMPDIR: join(runtimeDir, "tmp"),
       SESSION_COOKIE_NAME: source && source.lease.origin === origin ? source.cookieName : `__Host-slopgrid-demo-${basename(run)}`,
     };
     writeFileSync(join(runtimeDir, "demo.env"), Object.entries(env).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join("\n") + "\n", { mode: 0o600 });
-    writeJSON(join(runtimeDir, "runtime.json"), { buildPath: build.path, env });
+    writeJSON(join(runtimeDir, "runtime.json"), { buildPath: build.path, env, addresses, directory });
     mkdirSync(join(run, "tools"), { mode: 0o700 });
     copyFileSync(modulePath, join(run, "tools/demo.mjs"));
+    copyFileSync(outputRouterPath, join(run, "tools/demo-output-router.mjs"));
     writeFileSync(join(run, "demo.log"), "", { mode: 0o600, flag: "wx" });
     if (source) assertReuseSourceUnchanged(source);
     invoke("systemd-run", demoServiceArguments({ runPath: run }));
@@ -370,14 +418,17 @@ export async function startDemo(request, run, build, github) {
   }
 }
 
-function probeHTTPS(origin) {
+function probeHTTPS(origin, output = false) {
   return new Promise((resolveProbe, reject) => {
     const request = get(origin, { timeout: 2000, headers: { accept: "text/html" } }, (response) => {
       const status = response.statusCode;
       response.resume();
       response.once("error", reject);
       response.once("end", () => {
-        if (status !== 200 || !response.headers["content-type"]?.includes("text/html")) reject(new Error(`Demo HTTPS app probe failed (${status})`));
+        const ready = output
+          ? status === 404 && response.headers["cache-control"] === "no-store"
+          : status === 200 && response.headers["content-type"]?.includes("text/html");
+        if (!ready) reject(new Error(`Demo HTTPS ${output ? "website" : "app"} probe failed (${status})`));
         else resolveProbe();
       });
     });
@@ -388,11 +439,12 @@ function probeHTTPS(origin) {
 
 async function runDemo(run) {
   let lease = readJSON(leasePath(run));
-  const { buildPath, env } = readJSON(join(lease.runtimeDir, "runtime.json"));
+  const { buildPath, env, addresses, directory } = readJSON(join(lease.runtimeDir, "runtime.json"));
   const startedAt = new Date().toISOString();
   lease = { ...lease, invocationId: process.env.INVOCATION_ID, startedAt, expiresAt: new Date(Date.parse(startedAt) + durationSeconds * 1000).toISOString() };
   writeJSON(leasePath(run), lease);
   const children = [];
+  let websites;
   let stopping = false;
   let rejectFailure;
   const failure = new Promise((_resolve, reject) => { rejectFailure = reject; });
@@ -427,7 +479,11 @@ async function runDemo(run) {
     await wait(new Promise((resolveReady, reject) => {
       web.on("message", (message) => {
         if (message?.type !== "ready") return;
-        if (!Number.isInteger(message.port) || message.port < 1 || message.port > 65535 || (lease.port !== 0 && message.port !== lease.port)) {
+        if (message.demoTailnetOutputs !== true) {
+          reject(new Error("Candidate does not support Tailnet website hosting"));
+          return;
+        }
+        if (!Number.isInteger(message.port) || message.port < 1 || message.port > 65535) {
           reject(new Error("Demo web ready message has the wrong port"));
         } else {
           lease = { ...lease, port: message.port };
@@ -436,6 +492,31 @@ async function runDemo(run) {
         }
       });
     }));
+    const { hostname } = new URL(lease.origin);
+    const tls = await wait(tailnetCertificate(hostname, lease.runtimeDir));
+    const serve = JSON.parse(invoke("tailscale", ["serve", "status", "--json"]));
+    const excludedPorts = new Set([lease.httpsPort]);
+    function reserveServePorts(entry) {
+      for (const port of Object.keys(entry.TCP ?? {})) excludedPorts.add(Number(port));
+      for (const child of Object.values(entry.Foreground ?? {})) reserveServePorts(child);
+    }
+    reserveServePorts(serve);
+    websites = createDemoOutputRouter({
+      ...tls, hostname, addresses, backendPort: lease.port, outputSuffix,
+      directory, excludedPorts,
+    });
+    web.on("message", async (message) => {
+      if (message?.type !== "demo-output-origin") return;
+      const { cellId } = message;
+      try {
+        const origin = await websites.origin(cellId);
+        if (web.connected) web.send({ type: message.type, cellId, origin });
+      } catch {
+        if (web.connected) web.send({ type: message.type, cellId, error: "Could not open a Tailnet website origin." });
+      }
+    });
+    const preview = await wait(websites.origin("0".repeat(48)));
+    await wait(probeHTTPS(preview, true));
     launch("Serve", "tailscale", ["serve", `--https=${lease.httpsPort}`, `http://127.0.0.1:${lease.port}`]);
     while (true) {
       try { await wait(probeHTTPS(lease.origin)); break; }
@@ -463,6 +544,7 @@ async function runDemo(run) {
       child.kill("SIGKILL");
       await exited;
     }));
+    await websites?.close();
     process.off("SIGTERM", terminate);
     process.off("SIGINT", terminate);
   }

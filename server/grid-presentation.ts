@@ -43,6 +43,7 @@ export function createGridPresenter(store: Store, origin: URL) {
         prompt: c.prompt,
         status: c.status,
         outputReady: hasCompletedOutput(c),
+        skillsRead: c.provenance?.skillsRead,
         judge: c.judge,
         generationId: c.generationId!,
         error: c.error,

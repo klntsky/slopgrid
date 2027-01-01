@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { skillSettingsSchema, type SkillSettings } from "../shared/skills.js";
 import {
   imageKinds,
   validImageSetting,
@@ -67,6 +68,7 @@ export const kinds = [
   "judge_effort",
   "judge_criteria",
   "judge_system",
+  "skills",
   "variable",
   ...imageKinds,
 ] as const;
@@ -88,6 +90,7 @@ export const parameterValueSchemas = {
   judge_effort: z.enum(efforts),
   judge_criteria: draftJudgeCriteriaSchema,
   judge_system: z.string(),
+  skills: skillSettingsSchema,
   variable: z.array(variableFieldSchema.nullable()),
 };
 const parameterValuesSchema = z.object(parameterValueSchemas);
@@ -123,6 +126,7 @@ const parameterSourcesSchema = z
     judge_effort: source(parameterValueSchemas.judge_effort).optional(),
     judge_criteria: source(parameterValueSchemas.judge_criteria).optional(),
     judge_system: source(parameterValueSchemas.judge_system).optional(),
+    skills: source(parameterValueSchemas.skills).optional(),
   })
   .strict();
 export type ParameterSources = z.infer<typeof parameterSourcesSchema>;
@@ -284,11 +288,36 @@ export const gridSchema = gridInputSchema
           path: [side],
         });
     }
+    const skillSource = g.parameters.skills;
+    if (skillSource) {
+      const values =
+        skillSource.kind === "common"
+          ? [skillSource.value]
+          : g[skillSource.kind].map((record) => record.skills);
+      for (const [index, settings] of values.entries()) {
+        if (!settings?.repositories.length) continue;
+        const path = parameterValuePath(g, "skills", index, index);
+        for (const [index, repository] of settings.repositories.entries())
+          if (!repository.url.trim())
+            issue("Enter a GitHub repository URL.", [
+              ...path,
+              "repositories",
+              index,
+              "url",
+            ]);
+        if (g.format === "image" && settings.context === "on-demand")
+          issue("Image generation does not support loading skills on demand.", [
+            ...path,
+            "context",
+          ]);
+      }
+    }
     const applicable = new Set<keyof ParameterValues>([
       "input",
       "model",
       "variable",
     ]);
+    if (skillSource) applicable.add("skills");
     if (g.format === "image")
       for (const kind of imageKinds) applicable.add(kind);
     else applicable.add("effort");
@@ -476,6 +505,7 @@ export type Completion = {
   finishReason?: string;
   rawFinishReason?: string;
   reasoningTokens?: number;
+  continuesWithTools?: true;
 };
 export type InferenceProgress = {
   text: string;
@@ -494,6 +524,7 @@ export type Cell = {
   messages?: ChatMessage[];
   budgetUsd: number;
   imageSettings?: ImageSettings;
+  skills?: SkillSettings;
   status: "pending" | "running" | "complete" | "error";
   generationId?: string;
   judgmentId?: string;
@@ -523,6 +554,7 @@ export type Cell = {
     maxOutputTokens?: number;
     templateSteps?: TemplateStep[];
     files: string[];
+    skillsRead?: string[];
   };
   estimatedUsage?: Cell["usage"];
   currentCallCostUsd?: number;
@@ -543,7 +575,13 @@ export type Task<Input, Output> = WorkflowState & {
 };
 export type GenerationParameters = Pick<
   Cell,
-  "model" | "effort" | "prompt" | "messages" | "budgetUsd" | "imageSettings"
+  | "model"
+  | "effort"
+  | "prompt"
+  | "messages"
+  | "budgetUsd"
+  | "imageSettings"
+  | "skills"
 >;
 export type GenerationInput = GenerationParameters & {
   format: GridInput["format"];
@@ -657,6 +695,7 @@ export function expandGrid(
   const interpolationOptions = options.variableIndex
     ? options
     : { ...options, variableIndex: createVariableIndex(input) };
+  const revisionOptions = { ...interpolationOptions, textOnly: true };
   return input.rows.flatMap((_, row) =>
     input.columns.map((_, column) => {
       const model = parameterValue(input, "model", row, column) ?? "";
@@ -683,6 +722,24 @@ export function expandGrid(
       const prompt = isChatFormat(input.format)
         ? chatText(messages)
         : (messages[0]?.content ?? "");
+      const settings = parameterValue(input, "skills", row, column);
+      const skills = settings?.repositories.length
+        ? {
+            context: settings.context,
+            repositories: settings.repositories.map((repository) => {
+              const revision = interpolateVariables(
+                repository.revision,
+                input,
+                row,
+                column,
+                revisionOptions,
+              ).text;
+              return revision === repository.revision
+                ? repository
+                : { ...repository, revision };
+            }),
+          }
+        : undefined;
       const attachments = messages[0]?.images;
       if (input.format === "image" && attachments)
         imageSettings.input_references = attachments.map((image) => image.id);
@@ -694,6 +751,7 @@ export function expandGrid(
         prompt,
         messages,
         budgetUsd: input.budgetUsd,
+        ...(skills && { skills }),
         ...(input.format === "image"
           ? { imageSettings: normalizeImageSettings(imageSettings) }
           : {}),

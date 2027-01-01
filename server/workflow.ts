@@ -39,6 +39,7 @@ export function createWorkflow(
           messages: cell.messages,
           budgetUsd: cell.budgetUsd,
           imageSettings: cell.imageSettings,
+          ...(cell.skills && { skills: cell.skills }),
         },
       };
       tasks.push(generation);
@@ -105,6 +106,8 @@ export function projectWorkflow(
     cell.messages = input.messages;
     cell.budgetUsd = input.budgetUsd;
     cell.imageSettings = input.imageSettings;
+    if (input.skills) cell.skills = input.skills;
+    else delete cell.skills;
     cell.status =
       generation.status === "complete" && output
         ? (judge?.status ?? "complete")

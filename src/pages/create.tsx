@@ -1,4 +1,5 @@
 import { ScalarControl } from "../create/scalar-control";
+import { SkillsEditor } from "../create/skills-section";
 import { CompleteInputEditor } from "../create/complete-input-editor";
 import { CriteriaEditor } from "../create/criteria-editor";
 import { VariableTextInput } from "../create/variable-input";
@@ -76,6 +77,7 @@ export function Create() {
     submission,
   } = useCreateForm();
   const { formatSelected, input } = draft;
+  const showBranchSuggestion = !!draft.sourceGridId;
   const judgeEnabled = !!input.judge;
   const judgeHeader = useRef<HTMLDivElement>(null);
   const judgeHeaderTop = useRef<number | undefined>(undefined);
@@ -127,15 +129,24 @@ export function Create() {
   const caseSides = (["rows", "columns"] as const).filter((side) =>
     isCaseAxis(input, side),
   );
-  const promptVariables = caseSides.flatMap((side) =>
-    (input[side][0]?.variable ?? []).flatMap((field, index) =>
-      field === null ? [] : [`$${variableName(input, side, index)}`],
-    ),
-  );
+  const promptVariables = caseSides
+    .flatMap((side) =>
+      (input[side][0]?.variable ?? []).flatMap((field, index) =>
+        field === null ? [] : [`$${variableName(input, side, index)}`],
+      ),
+    )
+    .join(", ");
   const criteriaSource = input.parameters.judge_criteria;
   const judgeSystemSource = input.parameters.judge_system;
   const inputSource = input.parameters.input;
+  const skillsSource = input.parameters.skills;
+  const skillsInCases =
+    skillsSource?.kind === "rows" || skillsSource?.kind === "columns";
   const caseLayoutActive = caseSides.length > 0;
+  const promptSectionNumber =
+    3 + Number(!!commonParameters) + Number(caseLayoutActive);
+  const skillsSectionNumber =
+    promptSectionNumber + Number(inputSource.kind === "common");
   function toAxis(parameter: CommonParameterId, side: AxisSide) {
     const previousFocus = document.activeElement;
     if (!dispatch({ type: "to-axis", parameter, side })) return;
@@ -147,7 +158,9 @@ export function Create() {
         return;
       document
         .querySelector(`[data-case-parameter="${side}-${parameter}"]`)
-        ?.querySelector<HTMLElement>("input:not([type=file]), select, textarea")
+        ?.querySelector<HTMLElement>(
+          "input:not([type=file]), select, textarea, .skills-add",
+        )
         ?.focus();
     });
   }
@@ -339,6 +352,8 @@ export function Create() {
                     input={input}
                     models={models}
                     judgeModels={judgeModels}
+                    showBranchSuggestion={showBranchSuggestion}
+                    revisionVariables={promptVariables}
                     onAction={dispatch}
                     onBusy={onUploading}
                     compatibility={(
@@ -410,9 +425,7 @@ export function Create() {
           <section>
             <div className="section-heading">
               <span className="number">
-                {String(
-                  3 + Number(!!commonParameters) + Number(caseLayoutActive),
-                ).padStart(2, "0")}
+                {String(promptSectionNumber).padStart(2, "0")}
               </span>
               <h2>
                 {isChatFormat(input.format)
@@ -447,10 +460,44 @@ export function Create() {
                 )}
               />
             </ValidationScope>
-            {promptVariables.length > 0 && (
+            {promptVariables && (
+              <p className="hint">Variables available: {promptVariables}</p>
+            )}
+          </section>
+        )}
+        {formatSelected && (
+          <section aria-labelledby="skills-heading">
+            <div className="section-heading">
+              <span className="number">
+                {String(skillsSectionNumber).padStart(2, "0")}
+              </span>
+              <h2 id="skills-heading">Skills</h2>
+              {!skillsInCases && (
+                <CommonParameterActions
+                  input={input}
+                  parameter="skills"
+                  onMove={toAxis}
+                  disabled={submission.uploading || busy}
+                />
+              )}
+            </div>
+            {skillsInCases ? (
               <p className="hint">
-                Variables available: {promptVariables.join(", ")}
+                Edit skill settings in the{" "}
+                {skillsSource.kind === "rows" ? "row" : "column"} cases above.
               </p>
+            ) : (
+              <ValidationScope path={["parameters", "skills", "value"]}>
+                <SkillsEditor
+                  skills={skillsSource?.value}
+                  imageOutput={input.format === "image"}
+                  showBranchSuggestion={showBranchSuggestion}
+                  revisionVariables={promptVariables}
+                  onChange={(value) =>
+                    dispatch({ type: "common", parameter: "skills", value })
+                  }
+                />
+              </ValidationScope>
             )}
           </section>
         )}
@@ -458,12 +505,7 @@ export function Create() {
           <section aria-label="Judge">
             <div className="section-heading" ref={judgeHeader}>
               <span className="number">
-                {String(
-                  3 +
-                    Number(!!commonParameters) +
-                    Number(caseLayoutActive) +
-                    Number(inputSource.kind === "common"),
-                ).padStart(2, "0")}
+                {String(skillsSectionNumber + 1).padStart(2, "0")}
               </span>
               <h2>
                 <label
@@ -570,12 +612,7 @@ export function Create() {
           <section>
             <div className="section-heading">
               <span className="number">
-                {String(
-                  4 +
-                    Number(!!commonParameters) +
-                    Number(caseLayoutActive) +
-                    Number(inputSource.kind === "common"),
-                ).padStart(2, "0")}
+                {String(skillsSectionNumber + 2).padStart(2, "0")}
               </span>
               <h2>Inference provider setup</h2>
             </div>

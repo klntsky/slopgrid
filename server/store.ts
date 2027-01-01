@@ -1,4 +1,5 @@
 import { createImageReferences } from "./image-references.js";
+import { SkillCheckouts } from "./skill-checkouts.js";
 import type { OAuthAttempt } from "./oauth.js";
 import { publicationError } from "./grid-policy.js";
 import { Billing } from "./billing.js";
@@ -70,10 +71,12 @@ export class Store {
   files: OutputFiles;
   billing: Billing;
   references: ReturnType<typeof createImageReferences>;
+  skills: SkillCheckouts;
   constructor(
     path: string,
     private secret: Buffer,
     outputsPath?: string,
+    skillFetch?: typeof fetch,
   ) {
     if (path === ":memory:" && !outputsPath)
       throw new Error(
@@ -90,6 +93,10 @@ export class Store {
         (id) => this.artifactReferenced(id),
       );
       this.references = createImageReferences(this.db, this.files);
+      this.skills = new SkillCheckouts(
+        join(dirname(this.files.root), "skill-checkouts"),
+        skillFetch,
+      );
     } catch (error) {
       this.db.close();
       throw error;
@@ -536,29 +543,31 @@ export class Store {
     })();
   }
   claim(anonymousId: string, userId: string) {
-    this.db.transaction(() => {
-      this.db
-        .prepare(
-          "UPDATE reference_images SET owner_user_id=? WHERE owner=? AND owner_user_id IS NULL",
-        )
-        .run(userId, anonymousId);
-      this.db
-        .prepare(
-          `UPDATE grids SET owner_user_id=?
+    this.db
+      .transaction(() => {
+        this.db
+          .prepare(
+            "UPDATE reference_images SET owner_user_id=? WHERE owner=? AND owner_user_id IS NULL",
+          )
+          .run(userId, anonymousId);
+        this.db
+          .prepare(
+            `UPDATE grids SET owner_user_id=?
         WHERE owner=? AND owner_user_id IS NULL`,
-        )
-        .run(userId, anonymousId);
-      this.db
-        .prepare(
-          `INSERT INTO grid_favorites (user_id,grid_id)
+          )
+          .run(userId, anonymousId);
+        this.db
+          .prepare(
+            `INSERT INTO grid_favorites (user_id,grid_id)
         SELECT ?,grid_id FROM anonymous_grid_favorites WHERE anonymous_id=?
         ON CONFLICT(user_id,grid_id) DO NOTHING`,
-        )
-        .run(userId, anonymousId);
-      this.db
-        .prepare("DELETE FROM anonymous_grid_favorites WHERE anonymous_id=?")
-        .run(anonymousId);
-    }).immediate();
+          )
+          .run(userId, anonymousId);
+        this.db
+          .prepare("DELETE FROM anonymous_grid_favorites WHERE anonymous_id=?")
+          .run(anonymousId);
+      })
+      .immediate();
   }
   sessionForOwner(owner: string): Session | undefined {
     const row = this.db

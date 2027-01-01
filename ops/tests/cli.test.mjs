@@ -164,7 +164,7 @@ test("demo refuses missing staging data before Git, SSH or runtime state, includ
   const f = unconfiguredCli(t),
     stateRoot = join(f.root, "never-created-demos"),
     values = {
-      OPS_DEMO_STATE_ROOT: stateRoot, OPS_DEMO_ENV_FILE: join(f.root, "never-read.env"),
+      OPS_DEMO_STATE_ROOT: stateRoot,
       OPS_DEMO_HTTPS_PORT: "8445", OPS_HOST: "fixture.invalid", OPS_NODE_PATH: "/usr/bin:/bin",
       OPS_STAGING_ENV_FILE: join(f.root, "never-read-staging.env"),
     };
@@ -201,7 +201,6 @@ test("demo plans describe each data selection without reading sources or creatin
   for (const flags of [[], ["--skip-data-cloning"], ["--reuse-demo=stopped-run"]]) {
     const result = f.run(["demo", "feature", ...flags, "--https-port=8446", "--skip-tests", "--plan"], {
       OPS_DEMO_STATE_ROOT: stateRoot,
-      OPS_DEMO_ENV_FILE: join(f.root, "never-read.env"),
       OPS_DEMO_HTTPS_PORT: "8445",
       OPS_HOST: "fixture.invalid",
       OPS_NODE_PATH: "/usr/bin:/bin",

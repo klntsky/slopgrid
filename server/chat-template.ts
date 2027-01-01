@@ -24,15 +24,18 @@ export async function fillChatTemplate(
     messages: FilledChatMessage[],
     budget: TextBudget,
     onChunk: (progress: InferenceProgress) => void,
+    allowance: number,
   ) => Promise<{
     files: Record<string, string | Uint8Array>;
     usage?: Cell["usage"];
+    skillsRead?: string[];
   }>,
   onChunk: (progress: InferenceProgress) => void,
   signal?: AbortSignal,
 ) {
   const history: FilledChatMessage[] = [];
   const templateSteps: TemplateStep[] = [];
+  let skillsRead: Set<string> | undefined;
   const sequence = templateSequence(cell.messages!);
   let remaining = cell.budgetUsd;
   let callsRemaining = sequence.filter((m) => m.role === "unfilled").length;
@@ -47,25 +50,34 @@ export async function fillChatTemplate(
     const allowance = remaining / callsRemaining;
     const budget = budgetFor(prompt, allowance);
     let latest: InferenceProgress | undefined;
-    const result = await run(history, budget, (progress) => {
-      latest = progress;
-      const messages: FilledChatMessage[] = [
-        ...history,
-        { role: "assistant", content: progress.text },
-      ];
-      onChunk({
-        text: JSON.stringify(messages, null, 2),
-        thinking: thinking + progress.thinking,
-        estimatedUsage: sumUsage([
-          ...templateSteps.map((step) => step.usage),
-          progress.estimatedUsage,
-        ]),
-        currentCallCostUsd: progress.estimatedUsage?.costUsd,
-      });
-    });
+    const result = await run(
+      history,
+      budget,
+      (progress) => {
+        latest = progress;
+        const messages: FilledChatMessage[] = [
+          ...history,
+          { role: "assistant", content: progress.text },
+        ];
+        onChunk({
+          text: JSON.stringify(messages, null, 2),
+          thinking: thinking + progress.thinking,
+          estimatedUsage: sumUsage([
+            ...templateSteps.map((step) => step.usage),
+            progress.estimatedUsage,
+          ]),
+          currentCallCostUsd: progress.estimatedUsage?.costUsd,
+        });
+      },
+      allowance,
+    );
     const content = result.files["index.md"];
     if (typeof content !== "string")
       throw new Error("Missing chat completion output.");
+    if (result.skillsRead) {
+      skillsRead ??= new Set();
+      for (const name of result.skillsRead) skillsRead.add(name);
+    }
     const usage = result.usage;
     const costUsd =
       usage?.costUsd ??
@@ -95,6 +107,7 @@ export async function fillChatTemplate(
     files: { "messages.json": writeChatOutput(history) },
     usage,
     templateSteps,
+    ...(skillsRead && { skillsRead: [...skillsRead] }),
   };
 }
 

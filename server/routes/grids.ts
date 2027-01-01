@@ -22,12 +22,15 @@ import {
 } from "../model-resolution.js";
 import { ModelResolutionError } from "../model-alias.js";
 import {
+  checkInferenceCapacity,
   createInferenceGuard,
   inferenceCapacity,
 } from "../inference-policy.js";
 import { token } from "../ids.js";
 import { creationRequest } from "../creation-request.js";
 import { isGridSlug, slugNamingError } from "../../shared/grid-slug.js";
+import { SkillCheckoutError } from "../skill-checkouts.js";
+import { pinGridSkills } from "../grid-skills.js";
 
 export function createGridRoutes({
   store,
@@ -203,12 +206,31 @@ export function createGridRoutes({
         });
     }
     const { input } = prepared;
-    const cells = prepared.cells.map((cell) => ({ ...cell, id: token() }));
-    const tasks = createWorkflow(input, cells);
     if (!rate(`create:${s.id}`, 10) || !rate(`create-ip:${req.ip}`, 30))
       return res
         .status(429)
         .json({ error: "Grid limit reached. Try again in an hour." });
+    const hasSkills = prepared.cells.some((cell) => cell.skills);
+    const capacity = hasSkills
+      ? await checkInferenceCapacity(
+          provider,
+          res,
+          s,
+          suppliedKey,
+          input.format,
+        )
+      : undefined;
+    if (hasSkills && !capacity) return;
+    if (hasSkills) {
+      try {
+        await pinGridSkills(store.skills, input, prepared.cells, source?.input);
+      } catch (error) {
+        if (!(error instanceof SkillCheckoutError)) throw error;
+        return res.status(error.status).json({ error: error.message });
+      }
+    }
+    const cells = prepared.cells.map((cell) => ({ ...cell, id: token() }));
+    const tasks = createWorkflow(input, cells);
     const g: Grid & { input: ValidatedGridInput } = {
       id: token(),
       owner: anonymousOwner(s),
@@ -233,6 +255,7 @@ export function createGridRoutes({
         input.parallelWorkers,
         input.format,
         cells,
+        capacity,
       ))
     )
       return;

@@ -2,6 +2,32 @@ import { X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { tooltipRef } from "../components/use-tooltip";
 
+export function DeleteInputButton({
+  label,
+  onRemove,
+  disabled,
+  className = "",
+}: {
+  label: string;
+  onRemove: () => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`text-button editor-icon-button editor-icon-danger ${className}`}
+      aria-label={label}
+      ref={tooltipRef}
+      data-tooltip={label}
+      disabled={disabled}
+      onClick={onRemove}
+    >
+      <X aria-hidden="true" />
+    </button>
+  );
+}
+
 export function DeletableInput({
   children,
   content,
@@ -43,21 +69,16 @@ export function DeletableInput({
           Delete
         </button>
       )}
-      <button
-        type="button"
-        className="text-button editor-icon-button editor-icon-danger deletable-input-remove"
-        aria-label={label}
-        ref={tooltipRef}
-        data-tooltip={label}
+      <DeleteInputButton
+        className="deletable-input-remove"
+        label={label}
         disabled={disabled}
-        onClick={() => {
+        onRemove={() => {
           if (content.trim().split(/\s+/).length > 5)
             setConfirmingContent(content);
           else remove();
         }}
-      >
-        <X aria-hidden="true" />
-      </button>
+      />
     </div>
   );
 }

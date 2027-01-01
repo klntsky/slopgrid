@@ -1388,6 +1388,13 @@ button.editable-title > .lucide {
   width: 16px;
   height: 16px;
 }
+.tooltip-list {
+  margin: 0;
+  padding-inline-start: 1.25em;
+  max-height: min(16rem, 45dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .cell-usage {
   font-family: ui-monospace, monospace;
   font-variant-numeric: tabular-nums;

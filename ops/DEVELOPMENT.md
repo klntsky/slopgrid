@@ -149,8 +149,7 @@ Configure these local settings in the ignored application-root `.env`:
 
 | Variable | Purpose |
 | -------- | ------- |
-| `OPS_DEMO_ENV_FILE` | Absolute path to a private local demo environment file |
-| `OPS_DEMO_HTTPS_PORT` | Default unused Tailscale HTTPS listener port; overridden by `--https-port PORT` |
+| `OPS_DEMO_HTTPS_PORT` | Optional Tailscale app port. Override with `--https-port PORT`. |
 | `OPS_DEMO_STATE_ROOT` | Optional absolute directory for retained demo runs |
 | `OPS_HOST` | Required staging SSH destination |
 | `OPS_NODE_PATH` | Required remote executable search path |
@@ -167,12 +166,9 @@ manager. Enable HTTPS for the tailnet and grant your user permission to use
 Tailscale Serve. Ask the host administrator to enable lingering for your account
 with `loginctl enable-linger USER` so the user manager survives logout.
 
-Create the dedicated demo environment file with mode `0600`. Omit `PORT` or set
-it to `0` for an OS-assigned loopback backend port reported in the demo lease.
-A fixed backend port is also supported, but an occupied port is rejected.
-Supply a demo-only `OUTPUT_DOMAIN`. The app origin uses the current node's
-Tailscale DNS name and `OPS_DEMO_HTTPS_PORT`. If `APP_ORIGIN` is present, it must
-match that derived origin.
+The command uses the current node's Tailscale DNS name and assigns the app a
+free HTTPS port unless you specify one. It also assigns a loopback backend port.
+No branch-specific environment file is needed.
 
 Every demo reads both GitHub credentials from staging before archiving source,
 creating a run, or building, including `--reuse-demo` and `--skip-data-cloning`.
@@ -187,11 +183,14 @@ OAuth application must already allow the demo's exact origin at
 `/api/auth/github/callback`. The command does not modify the staging OAuth
 registration. OpenRouter callbacks use `/api/auth/callback`.
 
-Tailscale Serve supplies HTTPS for the app hostname. HTML outputs still require
-independent wildcard DNS, trusted TLS, and proxy routing to the backend port
-recorded in the lease. Use a hyphen-prefixed `OUTPUT_DOMAIN` as required by the application.
-Do not point that routing at staging or production. The demo command does not
-provision wildcard output hosting or OAuth applications.
+Tailscale Serve supplies HTTPS for the app. Generated websites use the same
+Tailnet hostname and a separate HTTPS port for each cell. The demo binds website
+listeners only to Tailnet IP addresses and uses the node's Tailscale certificate.
+Allow clients to reach the node's dynamically assigned HTTPS ports in Tailnet
+policy. Demo readiness checks both the app and an isolated website endpoint.
+No wildcard DNS or public proxy configuration is needed. Keep the shared
+website-port reservations in the Slopgrid state directory so retired ports
+are not reassigned to another website or demo app.
 
 ```sh
 ./deploy.sh demo --plan
@@ -214,10 +213,9 @@ but reads no staging credentials or data and makes no SSH calls.
 Every new run owns `slopgrid-demo-RUN_ID.service`, a private runtime, and a distinct
 `__Host-slopgrid-demo-RUN_ID` session cookie. Cookies ignore port numbers, so the
 separate names prevent browser identity sharing between demos on one hostname.
-Starting or stopping one run does not stop another run's service or listener.
-Use `--https-port PORT` for each additional demo and `PORT=0` for dynamic backends.
-Output hosting still needs independent routing for each demo's selected backend;
-one shared output-domain upstream cannot serve different retained data safely.
+Starting or stopping one run does not stop another run's service or listeners.
+Use `--https-port PORT` only to choose a specific app URL. Open website links from
+the grid after a demo restart to get the current website URL.
 
 The service stops after 10 days of runtime, including startup. Expiry kills
 generation without draining accepted work. Upstream provider work can still
@@ -307,13 +305,13 @@ and lease remain unchanged. The new lease records only the source run ID.
 The destination gets a new socket, temporary directory, built frontend, and
 private environment. Reuse carries over the encryption key. At the same origin,
 it also preserves the source session cookie name, using `__Host-slopgrid` when an
-older source has no explicit name. Origin, ports, and output domain come from
-the current demo configuration. GitHub credentials are freshly read from staging
+older source has no explicit name. Reuse defaults to the source app port unless
+you select another one. GitHub credentials are freshly read from staging
 and never reused from retained storage. At a different origin, reuse
 gets a fresh isolated cookie name; existing anonymous browser cookies are not
-carried across origins. Keep the same origin and output routing to retain
-browser sessions and output links. Candidate storage initialization performs
-migrations after copying and before readiness; a migration failure leaves both
+carried across origins. Keep the same app origin to retain browser sessions.
+Candidate storage initialization performs migrations after copying and before
+readiness. A migration failure leaves both
 the original and failed destination data retained for inspection.
 
 Keep the source stopped throughout copying. Metadata and active-service checks

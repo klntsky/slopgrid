@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { token } from "../server/ids.js";
@@ -40,6 +41,7 @@ import {
   rejectStoredGridUpdates,
   validatedGrid,
   arrangeHistoricalGrid,
+  restoreVersion20Skills,
 } from "./grid-storage-fixture.js";
 import { replaceLegacyGridInputs } from "./database-migration-fixture.js";
 import {
@@ -47,6 +49,51 @@ import {
   orientedReferenceJpeg,
   referenceWebp,
 } from "./reference-image-fixture.js";
+
+test("older saved skill grids open with a common setup and retain pinned workflow inputs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "slopgrid-skill-storage-"));
+  const database = join(dir, "app.sqlite");
+  const secret = Buffer.alloc(32, 1);
+  let store = new Store(database, secret);
+  try {
+    const skills = {
+      context: "include" as const,
+      repositories: [
+        {
+          url: "https://github.com/example/skills",
+          revision: "a".repeat(40),
+          folder: "skills",
+          branch: "main",
+        },
+      ],
+    };
+    const input = currentInput({
+      parameters: { skills: { kind: "common", value: skills } },
+    });
+    const grid = {
+      id: "stored-skills",
+      owner: "owner",
+      input,
+      status: "paused" as const,
+      published: false,
+      visibility: "private" as const,
+      createdAt: new Date().toISOString(),
+      cells: expandGrid(input).map((cell) => ({ ...cell, id: token() })),
+    };
+    store.insert(grid);
+    restoreVersion20Skills(store.db, grid.id);
+    store.db.close();
+    store = new Store(database, secret);
+    const reopened = store.get(grid.id)!;
+    assert.deepEqual(gridSchema.parse(reopened.input), input);
+    const [task] = store.workflow(grid.id);
+    assert.equal(task.kind, "generation");
+    assert.deepEqual(task.input.skills, skills);
+  } finally {
+    if (store.db.open) store.db.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("an initialized store opens for reads while another connection holds the write lock", () => {
   const dir = mkdtempSync(join(tmpdir(), "slopgrid-store-lock-"));
@@ -412,11 +459,13 @@ for (const available of [true, false])
         parameters: {
           input: {
             kind: "common",
-            value: [{
-              role: "user",
-              content: "Describe these images",
-              images: [first, second, unavailable],
-            }],
+            value: [
+              {
+                role: "user",
+                content: "Describe these images",
+                images: [first, second, unavailable],
+              },
+            ],
           },
           quality: { kind: "rows" },
           model: { kind: "columns" },

@@ -25,33 +25,48 @@ import { createAuthRoutes } from "./routes/auth.js";
 import { createModelRoutes } from "./routes/models.js";
 import { createGridRoutes } from "./routes/grids.js";
 import { createEventRoutes } from "./routes/events.js";
-import { createOutputAccess } from "./output-access.js";
+import {
+  createOutputAccess,
+  type ResolveDemoOutputOrigin,
+} from "./output-access.js";
 export type Config = {
   github?: OAuthCredentials;
   sessionCookieName?: string;
   origin: string;
   outputDomain: string;
+  resolveDemoOutputOrigin?: ResolveDemoOutputOrigin;
   database: string;
   secret: Buffer;
   outputsPath?: string;
   provider?: Provider;
+  skillFetch?: typeof fetch;
   authURL?: string;
   generation: GenerationAPI;
 };
 
 export function createApp(config: Config) {
+  const origin = new URL(config.origin);
+  const demoOutput = config.resolveDemoOutputOrigin
+    ? { appOrigin: origin, resolve: config.resolveDemoOutputOrigin }
+    : undefined;
+  if (demoOutput && origin.protocol !== "https:")
+    throw new Error("Demo website hosting requires an HTTPS APP_ORIGIN");
   const credentials = githubCredentials(
     config.github?.clientId ?? process.env.GITHUB_CLIENT_ID,
     config.github?.clientSecret ?? process.env.GITHUB_CLIENT_SECRET,
   );
   const app = express();
-  const store = new Store(config.database, config.secret, config.outputsPath);
+  const store = new Store(
+    config.database,
+    config.secret,
+    config.outputsPath,
+    config.skillFetch,
+  );
   const provider =
     config.provider ?? new Provider(process.env.OPENROUTER_BASE_URL);
   const modelCatalog = createModelCatalog(provider);
   const updates = new EventEmitter().setMaxListeners(0);
   const generation = config.generation;
-  const origin = new URL(config.origin);
   const htmlHosts = createHtmlHosts(origin, config.outputDomain);
   const rate = createRateLimiter();
   const session = createSessionReader(
@@ -64,6 +79,7 @@ export function createApp(config: Config) {
     session,
     htmlHosts,
     config.secret,
+    demoOutput,
   );
   const snapshot = createGridPresenter(store, origin);
   app.disable("x-powered-by");
@@ -76,6 +92,7 @@ export function createApp(config: Config) {
       rate,
       generation,
       outputAccess,
+      !!demoOutput,
     ),
   );
   app.use((req, res, next) => {
@@ -97,13 +114,9 @@ export function createApp(config: Config) {
     }),
   );
   app.use(
-    createIdentityRoutes(
-      store,
-      session,
-      rate,
-      origin.origin,
-      [githubProvider(credentials)],
-    ),
+    createIdentityRoutes(store, session, rate, origin.origin, [
+      githubProvider(credentials),
+    ]),
   );
   app.use(createManualKeyRoutes(provider, session, rate));
   app.use(createModelRoutes(modelCatalog));

@@ -1,6 +1,9 @@
 import { effortLabel } from "../server/compatibility";
 import { parameterNames } from "../server/parameters";
-import type { ParameterDisplayPart } from "../shared/grid-display";
+import {
+  displaySkillSetup,
+  type ParameterDisplayPart,
+} from "../shared/grid-display";
 import type { ViewGrid } from "./api";
 export const formatNames = {
   markdown: "Markdown",
@@ -58,6 +61,8 @@ export function displayValue(part: ParameterDisplayPart): string {
         .join(" | ");
     case "judge_system":
       return part.value;
+    case "skills":
+      return displaySkillSetup(part.value);
     case "effort":
     case "judge_effort":
       return effortLabel(part.value);
